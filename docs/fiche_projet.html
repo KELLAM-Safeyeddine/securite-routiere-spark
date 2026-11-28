@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Fiche explicative du mini-projet EMSI : choix des données NARSA 2021–2024, pipeline Spark et interprétation de la classification de la gravité des victimes.">
+  <title>Fiche du projet — Sécurité routière avec Spark</title>
+  <style>
+    :root { color-scheme: light; --ink:#18332e; --body:#283e39; --muted:#596962; --green:#256348; --line:#dce3dd; --paper:#fff; --ground:#f2f4ef; --amber:#95631b; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { margin:0; color:var(--body); background:var(--ground); font:16px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    a { color:var(--green); text-underline-offset:3px; }
+    a:focus-visible { outline:3px solid var(--amber); outline-offset:4px; }
+    .sheet { max-width:1120px; margin:32px auto; background:var(--paper); border:1px solid var(--line); }
+    header { padding:46px 52px 30px; border-top:6px solid var(--green); border-bottom:1px solid var(--line); }
+    .eyebrow { color:var(--green); font-size:.76rem; font-weight:700; text-transform:uppercase; letter-spacing:.1em; }
+    h1 { color:var(--ink); font-size:clamp(2rem,5vw,3.1rem); line-height:1.12; letter-spacing:-.035em; margin:14px 0 20px; max-width:760px; }
+    .lead { max-width:810px; font-size:1.1rem; margin-bottom:24px; }
+    .meta { color:var(--muted); font-size:.88rem; margin:0; }
+    nav { display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:24px; font-size:.88rem; }
+    main { padding:0 52px 40px; }
+    section { padding-top:36px; scroll-margin-top:18px; }
+    section + section { margin-top:30px; border-top:1px solid var(--line); }
+    h2 { color:var(--ink); font-size:1.5rem; line-height:1.3; margin:0 0 18px; letter-spacing:-.02em; }
+    h2 .number { display:inline-block; color:var(--green); font-size:.82rem; font-weight:600; margin-right:12px; vertical-align:middle; }
+    h3 { color:var(--ink); font-size:1.03rem; margin:22px 0 8px; }
+    p { margin:0 0 15px; }
+    .two-col { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+    .box { padding:20px 22px; background:#f5f7f3; border:1px solid var(--line); }
+    .box h3 { margin-top:0; }
+    .notice { padding:20px 24px; border-left:4px solid var(--amber); background:#fff8e9; margin:22px 0; }
+    .notice p:last-child,.box p:last-child { margin-bottom:0; }
+    .notice strong { color:#795016; }
+    .small { font-size:.88rem; color:var(--muted); }
+    .table-wrap { overflow-x:auto; margin:18px 0; }
+    table { border-collapse:collapse; width:100%; font-size:.89rem; font-variant-numeric:tabular-nums; }
+    caption { text-align:left; color:var(--muted); font-size:.84rem; margin-bottom:10px; }
+    th,td { border-bottom:1px solid var(--line); padding:11px 12px; text-align:right; vertical-align:top; }
+    th { background:#edf2eb; color:var(--ink); font-weight:600; }
+    th:first-child,td:first-child { text-align:left; }
+    .sources th,.sources td,.schema th,.schema td { text-align:left; }
+    .sources td:nth-child(2) { min-width:230px; }
+    .sources a { display:inline-block; }
+    .year { font-weight:700; color:var(--green); }
+    .highlight td { background:#f2f6ef; font-weight:600; }
+    code { font: .87em/1.5 ui-monospace,Consolas,monospace; background:#eef2ed; padding:2px 5px; overflow-wrap:anywhere; }
+    .flow { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding:0; margin:18px 0; counter-reset:stage; }
+    .flow li { border:1px solid var(--line); padding:16px; background:#fafbf8; counter-increment:stage; }
+    .flow li::before { content:counter(stage,decimal-leading-zero); display:block; font-size:.75rem; color:var(--green); font-weight:700; margin-bottom:5px; }
+    .flow strong { display:block; color:var(--ink); }
+    .flow span { display:block; margin-top:5px; font-size:.86rem; line-height:1.55; }
+    .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin:18px 0; }
+    .stat { border-top:2px solid var(--green); padding:14px 0; }
+    .stat b { display:block; font-size:1.9rem; line-height:1.25; color:var(--ink); font-variant-numeric:tabular-nums; }
+    .stat span { color:var(--muted); font-size:.88rem; }
+    figure { margin:24px 0; padding:22px; background:#f5f7f3; border:1px solid var(--line); }
+    figcaption { color:var(--ink); font-weight:600; margin-bottom:16px; }
+    .bar-label { display:flex; justify-content:space-between; gap:16px; font-size:.9rem; margin:12px 0 6px; }
+    .track { background:#e0e8de; height:14px; }
+    .fill { background:var(--green); height:100%; }
+    .fill.rural { background:#9b6e35; }
+    .formula { padding:15px 18px; margin:18px 0; border:1px solid var(--line); background:#f8faf6; font-variant-numeric:tabular-nums; }
+    .confusion th[scope="row"] { background:transparent; text-align:left; }
+    .split { display:grid; grid-template-columns:3fr 1fr; gap:4px; margin:18px 0; }
+    .split div { padding:16px; background:#e9f0e5; font-size:.88rem; }
+    .split div:last-child { background:#f8efdc; }
+    .split strong { display:block; color:var(--ink); font-size:1rem; }
+    .split span { display:block; }
+    ul { padding-left:22px; }
+    li { margin-bottom:7px; }
+    footer { border-top:1px solid var(--line); padding:26px 52px; color:var(--muted); font-size:.86rem; background:#fafbf8; }
+    footer p:last-child { margin-bottom:0; }
+    @media (max-width:700px) {
+      .sheet { margin:0; border:0; }
+      header { padding:30px 22px 26px; }
+      main { padding:0 22px 30px; }
+      footer { padding:24px 22px; }
+      .two-col,.flow { grid-template-columns:1fr; gap:12px; }
+      .split { grid-template-columns:1fr; }
+      .stats { gap:10px; }
+      .stat b { font-size:1.45rem; }
+      .stat span { font-size:.78rem; }
+      th,td { padding:10px 9px; }
+      figure { padding:18px; }
+    }
+    @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+    @media print {
+      @page { size:A4; margin:16mm; }
+      body { background:white; font-size:10pt; line-height:1.5; }
+      .sheet { max-width:none; margin:0; border:0; }
+      header { padding:12px 0 20px; }
+      main,footer { padding-left:0; padding-right:0; }
+      nav { display:none; }
+      h1 { font-size:27pt; }
+      h2 { font-size:16pt; break-after:avoid; }
+      h3 { break-after:avoid; }
+      section { padding-top:24px; }
+      section + section { margin-top:20px; }
+      .table-wrap { overflow:visible; }
+      table { font-size:8.5pt; }
+      th,td { padding:7px; }
+      .sources td:nth-child(2) { min-width:0; }
+      tr,.box,.notice,figure,.stats,.split,.flow li { break-inside:avoid; }
+      thead { display:table-header-group; }
+      a { color:inherit; }
+      .track,.fill,th,.highlight td,.notice { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+    }
+  </style>
+</head>
+<body>
+<article class="sheet">
+  <header>
+    <div class="eyebrow">EMSI · 5e année IA et Data · 2026–2027</div>
+    <h1>Sécurité routière au Maroc</h1>
+    <p class="lead">Nous expliquons le choix de notre thème et de nos données, le fonctionnement du pipeline Spark et ce que les résultats permettent de conclure.</p>
+    <p class="meta">Mini-projet — Contrôle Processus décisionnel Big Data<br>
+      KELLAM Safeyeddine · TOURAS Adam · AAYD Amjad<br>
+      Encadrement : Pr. Ghizlane Bouahouat</p>
+    <nav aria-label="Sommaire de la fiche">
+      <a href="#theme">Le thème</a><a href="#donnees">Les données</a><a href="#cible">La cible</a>
+      <a href="#pipeline">Le pipeline</a><a href="#resultats">Les résultats</a><a href="#modele">Le modèle</a><a href="#decision">La décision</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="theme">
+      <h2><span class="number">01</span>Pourquoi la sécurité routière ?</h2>
+      <p>Nous choisissons ce thème parce qu’il relie une question concrète de prévention à des indicateurs mesurables : nombre d’accidents, tués et blessés. Nous cherchons à comprendre où se concentrent les volumes et comment les conséquences varient entre l’agglomération et le milieu hors agglomération.</p>
+      <p>Notre intérêt décisionnel est de distinguer deux priorités : réduire le nombre d’accidents dans les milieux où ils sont nombreux et approfondir les facteurs de gravité dans ceux où les conséquences observées sont plus fortes.</p>
+    </section>
+
+    <section id="donnees">
+      <h2><span class="number">02</span>Pourquoi ces quatre jeux de données ?</h2>
+      <p>Nous retenons les statistiques de la NARSA publiées sur <strong>data.gov.ma</strong>. Nous disposons de quatre années consécutives, de fichiers XLSX accessibles et d’indicateurs comparables après inspection. Cette continuité permet de suivre l’évolution et de réserver une année future au test du modèle.</p>
+      <div class="table-wrap">
+        <table class="sources">
+          <caption>Nous conservons les quatre classeurs bruts dans le projet.</caption>
+          <thead><tr><th scope="col">Année</th><th scope="col">Fiche officielle</th><th scope="col">Classeur local</th></tr></thead>
+          <tbody>
+            <tr><td class="year">2021</td><td><a href="https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2021">Statistiques des accidents 2021</a></td><td><a href="../data/accidents_2021.xlsx">accidents_2021.xlsx</a></td></tr>
+            <tr><td class="year">2022</td><td><a href="https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-de-l-annee-2022">Statistiques des accidents 2022</a></td><td><a href="../data/accidents_2022.xlsx">accidents_2022.xlsx</a></td></tr>
+            <tr><td class="year">2023</td><td><a href="https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2023">Statistiques des accidents 2023</a></td><td><a href="../data/accidents_2023.xlsx">accidents_2023.xlsx</a></td></tr>
+            <tr><td class="year">2024</td><td><a href="https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2024">Statistiques des accidents 2024</a></td><td><a href="../data/accidents_2024.xlsx">accidents_2024.xlsx</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Ce que nous avons réellement trouvé dans les fichiers</h3>
+      <p>Chaque classeur contient une feuille <code>Feuil1</code>, cinq lignes d’indicateurs et quatre colonnes. Le premier en-tête varie : <code>Année 2021</code>, <code>Année 2022</code>, <code>Année 2023</code> ou <code>Année 2024</code>. Les autres colonnes sont identiques : <code>Agglomération</code>, <code>Hors agglomération</code> et <code>Total</code>.</p>
+      <p>Les cinq lignes sont <em>Total Accidents, Tués, Blessés Graves, Blessés légers et Total Victimes</em>. Nous avons donc des <strong>totaux annuels par milieu</strong>. Nous n’avons ni identifiant d’accident, ni météo, ni véhicule, ni caractéristiques individuelles.</p>
+      <p class="small">Le faible volume convient à une démonstration des étapes demandées. Nous utilisons Spark en mode local ; la taille de ces tableaux ne nécessite pas un cluster.</p>
+    </section>
+
+    <section id="cible">
+      <h2><span class="number">03</span>Comment avons-nous adapté la problématique ?</h2>
+      <div class="two-col">
+        <div class="box">
+          <h3>Notre objectif initial</h3>
+          <p>Prédire la gravité d’un accident à partir de ses caractéristiques, afin d’orienter les actions de prévention. Cette problématique avait reçu la validation de l’enseignante.</p>
+        </div>
+        <div class="box">
+          <h3>La cible retenue après inspection</h3>
+          <p>Classifier la gravité des <strong>victimes selon le milieu</strong> : blessé léger, blessé grave ou tué. Nous utilisons les effectifs des cellules comme poids.</p>
+        </div>
+      </div>
+      <div class="notice">
+        <p><strong>Une distinction essentielle.</strong> Nous ne pouvons pas reconstruire des accidents individuels à partir de ces totaux. Une victime et un accident sont deux unités différentes. L’adaptation porte sur les victimes ; nous ne lui attribuons pas la validation enseignante reçue pour la problématique initiale.</p>
+      </div>
+      <p>Nous n’inventons aucune ligne individuelle. Une cellule « 2024, agglomération, blessés graves » conserve son effectif agrégé. Le poids indique combien de victimes cette cellule représente, sans ajouter de nouvelles caractéristiques au modèle.</p>
+    </section>
+
+    <section id="pipeline">
+      <h2><span class="number">04</span>Comment fonctionne notre pipeline ?</h2>
+      <ol class="flow">
+        <li><strong>Collecte</strong><span>Nous interrogeons l’API CKAN du portail pour obtenir les URL des ressources, puis téléchargeons les quatre XLSX.</span></li>
+        <li><strong>Harmonisation</strong><span>Nous extrayons l’année et déplions les deux milieux. Nous conservons les totaux nationaux pour vérifier les sommes.</span></li>
+        <li><strong>Structured Streaming</strong><span>Nous déposons progressivement un fichier JSON par année dans un dossier surveillé : quatre micro-lots de dix lignes.</span></li>
+        <li><strong>Spark SQL</strong><span>Nous nettoyons les libellés, contrôlons les effectifs et les doublons, puis calculons les bilans, ratios et évolutions avec des requêtes SQL.</span></li>
+        <li><strong>Spark MLlib</strong><span>Nous encodons le milieu, entraînons une régression logistique multinomiale et évaluons ses prédictions sur 2024.</span></li>
+        <li><strong>Application Flask</strong><span>Nous appelons Spark pour afficher les agrégations, les lots ingérés, les métriques, la matrice et les probabilités par milieu.</span></li>
+      </ol>
+      <p>Après harmonisation, nous obtenons <strong>40 observations agrégées</strong> : 4 années × 2 milieux × 5 indicateurs. Nous contrôlons que les deux milieux donnent le total national et que les trois catégories de victimes donnent le total des victimes. Ajouter aussi la colonne <code>Total</code> aux observations doublerait les effectifs.</p>
+      <p class="small">Nous simulons l’arrivée de tableaux annuels. Le flux ne correspond pas à des accidents reçus en direct. Les checkpoints, sorties Parquet et modèles restent hors du dépôt, dans le dossier temporaire du système.</p>
+    </section>
+
+    <section id="resultats">
+      <h2><span class="number">05</span>Que montrent les résultats descriptifs ?</h2>
+      <p>Pour l’année 2024, nous obtenons les totaux nationaux suivants :</p>
+      <div class="stats">
+        <div class="stat"><b>143 272</b><span>accidents en 2024</span></div>
+        <div class="stat"><b>4 024</b><span>tués en 2024</span></div>
+        <div class="stat"><b>211 148</b><span>victimes en 2024</span></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption>Nous calculons les totaux en additionnant les deux milieux avec Spark SQL.</caption>
+          <thead><tr><th scope="col">Année</th><th scope="col">Accidents</th><th scope="col">Tués</th><th scope="col">Blessés graves</th><th scope="col">Victimes</th></tr></thead>
+          <tbody>
+            <tr><td>2021</td><td>114 626</td><td>3 685</td><td>10 743</td><td>168 839</td></tr>
+            <tr><td>2022</td><td>113 625</td><td>3 499</td><td>10 929</td><td>167 607</td></tr>
+            <tr><td>2023</td><td>123 274</td><td>3 819</td><td>11 686</td><td>183 150</td></tr>
+            <tr class="highlight"><td>2024</td><td>143 272</td><td>4 024</td><td>14 718</td><td>211 148</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Nous observons une baisse des accidents en 2022, suivie d’une hausse en 2023 et 2024. Entre 2023 et 2024, l’augmentation atteint <strong>16,222 %</strong>. Nous constatons cette évolution sans l’attribuer à une cause que les données ne permettent pas d’identifier.</p>
+      <h3>Le volume et la gravité ne se répartissent pas de la même manière</h3>
+      <p>En 2024, nous comptons <strong>114 957 accidents en agglomération</strong> contre <strong>28 315 hors agglomération</strong>. Nous relevons cependant 1 890 tués en agglomération contre 2 134 hors agglomération.</p>
+      <figure aria-labelledby="ratio-caption">
+        <figcaption id="ratio-caption">Tués pour 100 accidents en 2024</figcaption>
+        <div class="bar-label"><span>Agglomération</span><strong>1,644</strong></div>
+        <div class="track" aria-hidden="true"><div class="fill" style="width:16.44%"></div></div>
+        <div class="bar-label"><span>Hors agglomération</span><strong>7,537</strong></div>
+        <div class="track" aria-hidden="true"><div class="fill rural" style="width:75.37%"></div></div>
+        <p class="small" style="margin:14px 0 0">Échelle commune des barres : de 0 à 10 tués pour 100 accidents. Nous calculons ce ratio par 100 × tués ÷ accidents.</p>
+      </figure>
+      <p>Le ratio hors agglomération est environ <strong>4,58 fois</strong> celui de l’agglomération. La part des victimes graves, en incluant les tués, atteint aussi 10,823 % hors agglomération contre 8,288 % en agglomération.</p>
+      <p class="small">Nous comparons ici des rapports d’effectifs. Plusieurs victimes peuvent appartenir à un même accident : 7,537 tués pour 100 accidents ne signifie pas que 7,537 % des accidents sont mortels. Sans exposition au trafic, nous ne mesurons pas non plus un risque par kilomètre.</p>
+    </section>
+
+    <section id="modele">
+      <h2><span class="number">06</span>Comment interpréter le modèle MLlib ?</h2>
+      <p>Nous choisissons une <strong>régression logistique multinomiale</strong> parce que notre cible comporte trois classes et que nous souhaitons obtenir une probabilité pour chacune. Nous utilisons un Pipeline MLlib : <code>StringIndexer</code>, <code>OneHotEncoder</code>, <code>VectorAssembler</code>, puis <code>LogisticRegression</code>.</p>
+      <p>Le <strong>milieu est la seule variable explicative</strong>. Les effectifs servent de poids ; l’année sert à séparer les jeux. Nous ajustons l’encodage et le classifieur uniquement sur l’entraînement, avec une régularisation L2 fixée à 0,01.</p>
+      <div class="split" aria-label="Séparation temporelle des jeux de données">
+        <div><strong>Entraînement : 2021–2023</strong><span>18 cellules agrégées · 519 596 victimes comptabilisées</span></div>
+        <div><strong>Test : 2024</strong><span>6 cellules agrégées · 211 148 victimes</span></div>
+      </div>
+      <p>Nous réservons 2024 comme année non vue à l’entraînement. Nous comparons le modèle à une référence qui prédit toujours la classe majoritaire apprise sur 2021–2023.</p>
+      <div class="table-wrap">
+        <table>
+          <caption>Nous pondérons les métriques par les effectifs ; le F1 pondéré tient aussi compte du support des classes.</caption>
+          <thead><tr><th scope="col">Méthode</th><th scope="col">Accuracy</th><th scope="col">F1 pondéré</th></tr></thead>
+          <tbody>
+            <tr><td>Régression logistique multinomiale</td><td>0,911238</td><td>0,868918</td></tr>
+            <tr><td>Référence majoritaire</td><td>0,911238</td><td>0,868918</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="notice">
+        <p><strong>91,12 % d’accuracy ne signifie pas que nous détectons les cas graves.</strong> Le modèle prédit « blessé léger » pour les deux milieux. Nous obtenons les mêmes métriques que la référence majoritaire. Le rappel est nul pour les blessés graves et les tués.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="confusion">
+          <caption>Matrice de confusion pondérée sur 2024 : les lignes sont les classes réelles et les colonnes les classes prédites. Les valeurs sont des effectifs de victimes.</caption>
+          <thead><tr><th scope="col">Réelle / Prédite</th><th scope="col">Blessé léger</th><th scope="col">Blessé grave</th><th scope="col">Tué</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Blessé léger</th><td>192 406</td><td>0</td><td>0</td></tr>
+            <tr><th scope="row">Blessé grave</th><td>14 718</td><td>0</td><td>0</td></tr>
+            <tr><th scope="row">Tué</th><td>4 024</td><td>0</td><td>0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="formula">Nous classons correctement 192 406 victimes légères sur 211 148 victimes : <strong>192 406 ÷ 211 148 ≈ 91,12 %</strong>. Les 14 718 blessés graves et 4 024 tués sont tous classés légers.</p>
+      <p>Nous lisons donc l’accuracy et le F1 pondéré avec la matrice : les blessés légers dominent les effectifs, ce qui peut masquer l’échec sur les classes graves.</p>
+      <h3>Ce que nous apprennent les probabilités</h3>
+      <div class="table-wrap">
+        <table>
+          <caption>Probabilités estimées par le modèle entraîné sur 2021–2023, pour chaque milieu.</caption>
+          <thead><tr><th scope="col">Milieu</th><th scope="col">P(blessé léger)</th><th scope="col">P(blessé grave)</th><th scope="col">P(tué)</th></tr></thead>
+          <tbody>
+            <tr><td>Agglomération</td><td>92,576 %</td><td>5,977 %</td><td>1,447 %</td></tr>
+            <tr><td>Hors agglomération</td><td>88,003 %</td><td>7,795 %</td><td>4,201 %</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Nous estimons une probabilité plus élevée pour les classes graves hors agglomération. La classe légère reste néanmoins la plus probable dans les deux milieux. Ces estimations décrivent les distributions apprises ; nous ne les confondons pas avec les proportions réellement observées en 2024 ou avec une prédiction individuelle validée.</p>
+    </section>
+
+    <section id="decision">
+      <h2><span class="number">07</span>Quelle utilité pour la décision ? Quelles limites ?</h2>
+      <div class="two-col">
+        <div class="box">
+          <h3>Ce que nous retenons</h3>
+          <ul>
+            <li>Nous examinons la réduction des volumes d’accidents en agglomération.</li>
+            <li>Nous approfondissons les facteurs de gravité hors agglomération.</li>
+            <li>Nous suivons séparément accidents, tués et blessés graves.</li>
+            <li>Nous rendons les contrôles et les calculs reproductibles dans Spark.</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Ce qui limite nos conclusions</h3>
+          <ul>
+            <li>Nous disposons de huit contextes année–milieu et d’une seule année de test.</li>
+            <li>Les poids ne créent pas d’observations individuelles indépendantes.</li>
+            <li>Nous n’avons ni exposition au trafic ni circonstances des accidents.</li>
+            <li>Le modèle actuel ne détecte pas les victimes graves par sa décision de classe.</li>
+          </ul>
+        </div>
+      </div>
+      <p style="margin-top:20px">Pour revenir à la prédiction de gravité par accident, nous aurions besoin de données individuelles autorisées, d’une cible définie par accident et de caractéristiques disponibles au moment de la prédiction. Nous gardons cette perspective en dehors de l’implémentation actuelle.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p><strong>Documents du projet :</strong> <a href="rapport.md">rapport détaillé</a> · <a href="../notebook/pipeline_securite_routiere.ipynb">notebook exécuté</a> · <a href="../README.md">instructions de lancement</a>.</p>
+    <p>Nous synthétisons ici les résultats du pipeline sur les données 2021–2024. Cette fiche se lit sans serveur ; les traitements Spark sont consultables dans l’application du projet.</p>
+    <p>EMSI — École Marocaine des Sciences de l’Ingénieur, membre de Honoris United Universities.<br>
+      KELLAM Safeyeddine · TOURAS Adam · AAYD Amjad — Encadrement : Pr. Ghizlane Bouahouat.</p>
+  </footer>
+</article>
+</body>
+</html>
