@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sécurité routière au Maroc — EMSI</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #162c39; background: #f3f5f6; }
+    body { margin: 0; }
+    main { max-width: 1240px; margin: auto; padding: 36px 24px 60px; }
+    header { border-bottom: 2px solid #24634a; padding-bottom: 24px; margin-bottom: 28px; }
+    .eyebrow { color: #24634a; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; }
+    h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); margin: 10px 0; font-weight: 650; }
+    h2 { font-size: 1.25rem; margin-top: 0; }
+    p { max-width: 900px; line-height: 1.6; }
+    .muted { color: #536574; font-size: .9rem; }
+    a.button { display: inline-block; padding: 9px 16px; background: #24634a; color: white; border-radius: 4px; text-decoration: none; }
+    section { background: white; border: 1px solid #dce3e6; border-radius: 6px; padding: 24px; margin: 20px 0; }
+    .notice { border-left: 4px solid #b2791b; background: #fffaf0; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+    th { color: #46606d; font-size: .8rem; background: #f3f6f5; text-align: right; }
+    td, th { padding: 11px 12px; border-bottom: 1px solid #e4e9eb; white-space: nowrap; }
+    td { text-align: right; }
+    td:first-child, th:first-child { text-align: left; }
+    caption { text-align: left; margin-bottom: 12px; color: #536574; }
+    code { background: #edf1f3; padding: 2px 5px; }
+    footer { margin-top: 28px; color: #536574; font-size: .85rem; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Processus décisionnel Big Data · 2021–2024</div>
+    <h1>Sécurité routière au Maroc</h1>
+    <p>Nous suivons les accidents corporels et les victimes recensés par la NARSA, en agglomération et hors agglomération.</p>
+    <a class="button" href="/">Actualiser les résultats Spark</a>
+  </header>
+  {% if error %}
+  <section class="notice"><h2>Ingestion attendue</h2><p>{{ error }}</p></section>
+  {% else %}
+  <p class="muted">{{ count }} observations agrégées ingérées. Les tableaux ci-dessous sont recalculés par Spark à chaque actualisation.</p>
+  <section>
+    <h2>Bilan national par année</h2>
+    <div class="table-wrap"><table>
+      <caption>Les totaux nationaux sont calculés à partir des deux milieux.</caption>
+      <thead><tr><th>Année</th><th>Accidents</th><th>Tués</th><th>Blessés graves</th><th>Blessés légers</th><th>Victimes</th><th>Évolution accidents</th></tr></thead>
+      <tbody>{% for r in results.par_annee %}<tr>
+        <td>{{ r.annee }}</td><td>{{ '{:,}'.format(r.accidents).replace(',', ' ') }}</td>
+        <td>{{ r.tues }}</td><td>{{ r.blesses_graves }}</td><td>{{ r.blesses_legers }}</td><td>{{ r.victimes }}</td>
+        <td>{{ 'Non disponible' if r.evolution_accidents_pct is none else ('%.3f %%'|format(r.evolution_accidents_pct)) }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Gravité observée par milieu</h2>
+    <p class="muted">Le nombre de tués pour 100 accidents est un ratio d’effectifs. Plusieurs victimes peuvent appartenir au même accident. La part grave inclut les tués et les blessés graves parmi les victimes.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Année</th><th>Milieu</th><th>Accidents</th><th>Tués</th><th>Blessés graves</th><th>Tués / 100 accidents</th><th>Part grave des victimes</th></tr></thead>
+      <tbody>{% for r in results.par_milieu %}<tr>
+        <td>{{ r.annee }}</td><td>{{ 'Agglomération' if r.milieu == 'agglomeration' else 'Hors agglomération' }}</td>
+        <td>{{ r.accidents }}</td><td>{{ r.tues }}</td><td>{{ r.blesses_graves }}</td>
+        <td>{{ '%.3f'|format(r.tues_pour_100_accidents) }}</td><td>{{ '%.3f %%'|format(r.part_victimes_graves_pct) }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Ingestion Structured Streaming</h2>
+    <p class="muted">Un fichier par année, au maximum un fichier par micro-lot. Ces informations sont enregistrées après l’écriture effective de chaque lot Spark.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Micro-lot Spark</th><th>Années</th><th>Lignes traitées</th></tr></thead>
+      <tbody>{% for r in progress %}<tr><td>{{ r.batch }}</td><td>{{ r.annees|join(', ') }}</td><td>{{ r.lignes }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="notice">
+    <h2>Classification de la gravité des victimes</h2>
+    <p>Nous avons adapté la cible aux données disponibles : blessé léger, blessé grave ou tué, selon le milieu. Les effectifs agrégés servent de poids. Nous entraînons le modèle sur 2021–2023 et le testons sur 2024.</p>
+    <p>Ces résultats décrivent des victimes à partir de deux contextes. Ils ne permettent pas de prédire la gravité d’un accident individuel.</p>
+  </section>
+  {% if ml %}
+  <section>
+    <h2>Évaluation MLlib sur 2024</h2>
+    <div class="table-wrap"><table>
+      <caption>Les métriques utilisent les effectifs comme poids. F1 est pondéré par le support de chaque classe.</caption>
+      <thead><tr><th>Méthode</th><th>Accuracy</th><th>F1 pondéré</th></tr></thead>
+      <tbody>
+        <tr><td>Régression logistique multinomiale</td><td>{{ '%.6f'|format(ml.metriques.accuracy) }}</td><td>{{ '%.6f'|format(ml.metriques.f1) }}</td></tr>
+        <tr><td>Classe majoritaire apprise sur 2021–2023</td><td>{{ '%.6f'|format(ml.metriques.baseline_accuracy) }}</td><td>{{ '%.6f'|format(ml.metriques.baseline_f1) }}</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted">{% for r in ml.effectifs %}{{ r.jeu|capitalize }} : {{ r.cellules }} cellules agrégées, {{ r.victimes|int }} victimes. {% endfor %}Ces cellules ne sont pas des observations individuelles indépendantes.</p>
+    <h3>Matrice de confusion pondérée</h3>
+    <div class="table-wrap"><table>
+      <caption>Lignes : classe réelle. Colonnes : classe prédite. Valeurs : effectifs de victimes de 2024.</caption>
+      <thead><tr><th>Réelle / Prédite</th>{% for label in classes.values() %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for actual, label in classes.items() %}<tr><td>{{ label }}</td>{% for predicted in classes %}<td>{{ ml.matrice[actual * 3 + predicted].effectif|int }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Prédictions selon le milieu</h2>
+    <div class="table-wrap"><table>
+      <caption>Probabilités estimées à partir des années 2021–2023, sans caractéristique individuelle.</caption>
+      <thead><tr><th>Milieu en 2024</th><th>Classe prédite</th><th>P(blessé léger)</th><th>P(blessé grave)</th><th>P(tué)</th></tr></thead>
+      <tbody>{% for r in ml.predictions %}<tr>
+        <td>{{ 'Agglomération' if r.milieu == 'agglomeration' else 'Hors agglomération' }}</td>
+        <td>{{ classes[r.prediction|int] }}</td>{% for probability in r.probabilites %}<td>{{ '%.3f %%'|format(probability * 100) }}</td>{% endfor %}
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="muted">La classe majoritaire peut dominer les prédictions dans les deux milieux. L’accuracy doit être interprétée avec la matrice et la référence majoritaire.</p>
+  </section>
+  {% else %}
+  <section><h2>Modèle attendu</h2><p>Après ingestion des quatre années, nous exécutons <code>python -B -m src.pipeline train</code> puis actualisons cette page.</p></section>
+  {% endif %}
+  {% endif %}
+  <footer>KELLAM Safeyeddine · TOURAS Adam · AAYD Amjad<br>Encadrement : Pr. Ghizlane Bouahouat · EMSI, 5e année IA et Data</footer>
+</main>
+</body>
+</html>
