@@ -1,5 +1,6 @@
 # Python 3.11 ; Java 17 ; Spark fourni par PySpark.
 pyspark==3.5.7
+numpy==1.26.4
 openpyxl==3.1.5
 Flask==3.1.2
 nbformat==5.10.4

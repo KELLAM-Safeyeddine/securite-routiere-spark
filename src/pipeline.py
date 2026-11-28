@@ -5,10 +5,10 @@ Les fichiers de fonctionnement sont placés hors du dépôt.
 """
 
 import argparse
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import time
@@ -17,6 +17,10 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from openpyxl import load_workbook
+from pyspark.ml import Pipeline, PipelineModel
+from pyspark.ml.classification import LogisticRegression
+from pyspark.ml.evaluation import MulticlassClassificationEvaluator
+from pyspark.ml.feature import OneHotEncoder, StringIndexer, VectorAssembler
 from pyspark.sql import SparkSession
 from pyspark.sql.types import IntegerType, LongType, StringType, StructField, StructType
 
@@ -40,6 +44,7 @@ INDICATORS = {
     "blesses graves": "blesses_graves", "blesses legers": "blesses_legers",
     "total victimes": "victimes",
 }
+CLASSES = {0: "Blessés légers", 1: "Blessés graves", 2: "Tués"}
 
 
 def normalize(value):
@@ -65,8 +70,9 @@ def download():
         stage = target.with_suffix(".part")
         stage.write_bytes(content)
         # Vérifie le format avant de remplacer la copie locale.
-        workbook = load_workbook(stage.open("rb"), read_only=True, data_only=True)
-        workbook.close()
+        with stage.open("rb") as handle:
+            workbook = load_workbook(handle, read_only=True, data_only=True)
+            workbook.close()
         stage.replace(target)
         print(f"{year} : {target.relative_to(ROOT)} ; {resources[0]['url']}", flush=True)
 
@@ -142,6 +148,7 @@ def spark_session():
                .config("spark.sql.shuffle.partitions", "2")
                .config("spark.sql.warehouse.dir", (RUNTIME / "warehouse").as_uri())
                .config("spark.local.dir", str(RUNTIME / "spark-local"))
+               .config("spark.ui.showConsoleProgress", "false")
                .config("spark.ui.enabled", "false").getOrCreate())
     session.sparkContext.setLogLevel("ERROR")
     return session
@@ -192,7 +199,8 @@ def start_stream(spark, available_now=False):
     def consume(batch, batch_id):
         if batch.isEmpty():
             return
-        cleaned = clean_sql(spark, batch).cache()
+        # foreachBatch possède sa session SQL : les vues doivent y être résolues.
+        cleaned = clean_sql(batch.sparkSession, batch).cache()
         try:
             count = cleaned.count()
             years = [r.annee for r in cleaned.select("annee").distinct().collect()]
@@ -257,12 +265,100 @@ def analysis(spark, frame):
 
 
 def records(frame):
-    return [row.asDict(recursive=True) for row in frame.collect()]
+    # Les ratios SQL peuvent être des Decimal ; la restitution JSON attend des nombres natifs.
+    return [{key: float(value) if isinstance(value, Decimal) else value
+             for key, value in row.asDict(recursive=True).items()} for row in frame.collect()]
+
+
+def ml_table(spark, frame):
+    """Une ligne par année, milieu et classe ; l'effectif est un poids."""
+    frame.createOrReplaceTempView("observations")
+    return spark.sql("""
+        SELECT annee, milieu, CAST(nombre AS DOUBLE) AS poids,
+            CASE indicateur WHEN 'blesses_legers' THEN 0.0
+                WHEN 'blesses_graves' THEN 1.0 WHEN 'tues' THEN 2.0 END AS label
+        FROM observations WHERE indicateur IN ('blesses_legers', 'blesses_graves', 'tues')
+    """)
+
+
+def train_model(spark, frame):
+    table = ml_table(spark, frame)
+    table.createOrReplaceTempView("victimes_ml")
+    training = spark.sql("SELECT * FROM victimes_ml WHERE annee BETWEEN 2021 AND 2023")
+    if training.count() != 18 or training.select("annee").distinct().count() != 3:
+        raise ValueError("L'entraînement exige les trois années 2021–2023 complètes")
+    # L'année sert uniquement à séparer les jeux ; l'effectif n'est jamais une feature.
+    pipeline = Pipeline(stages=[
+        StringIndexer(inputCol="milieu", outputCol="milieu_index", stringOrderType="alphabetAsc"),
+        OneHotEncoder(inputCol="milieu_index", outputCol="milieu_encode"),
+        VectorAssembler(inputCols=["milieu_encode"], outputCol="features"),
+        LogisticRegression(family="multinomial", weightCol="poids", maxIter=100,
+                           regParam=0.01, elasticNetParam=0.0, tol=1e-8),
+    ])
+    model = pipeline.fit(training)
+    model.write().overwrite().save(str(RUNTIME / "model"))
+    return model
+
+
+def evaluate_model(spark, frame, model=None):
+    """Évaluation temporelle pondérée, équivalente aux effectifs agrégés."""
+    table = ml_table(spark, frame)
+    table.createOrReplaceTempView("victimes_ml")
+    testing = spark.sql("SELECT * FROM victimes_ml WHERE annee = 2024")
+    if testing.count() != 6:
+        raise ValueError("L'évaluation exige les six cellules de victimes de 2024")
+    if model is None:
+        model = PipelineModel.load(str(RUNTIME / "model"))
+    predicted = model.transform(testing).cache()
+    try:
+        metrics = {}
+        evaluator = MulticlassClassificationEvaluator(weightCol="poids")
+        for name in ("accuracy", "f1"):
+            metrics[name] = evaluator.setMetricName(name).evaluate(predicted)
+        predicted.createOrReplaceTempView("predictions_test")
+        # Les zéros de la matrice sont explicités pour montrer les classes ignorées.
+        confusion = spark.sql("""
+            WITH classes AS (SELECT explode(array(0, 1, 2)) AS classe),
+            effectifs AS (
+                SELECT CAST(label AS INT) AS reelle, CAST(prediction AS INT) AS predite,
+                    SUM(poids) AS effectif FROM predictions_test GROUP BY label, prediction
+            )
+            SELECT a.classe AS reelle, b.classe AS predite, COALESCE(e.effectif, 0.0) AS effectif
+            FROM classes a CROSS JOIN classes b
+            LEFT JOIN effectifs e ON e.reelle = a.classe AND e.predite = b.classe
+            ORDER BY reelle, predite
+        """)
+        majority = spark.sql("""
+            SELECT label FROM victimes_ml WHERE annee BETWEEN 2021 AND 2023
+            GROUP BY label ORDER BY SUM(poids) DESC, label LIMIT 1
+        """).first().label
+        baseline = testing.selectExpr("*", f"CAST({majority} AS DOUBLE) AS prediction")
+        for name in ("accuracy", "f1"):
+            metrics[f"baseline_{name}"] = evaluator.setMetricName(name).evaluate(baseline)
+        counts = spark.sql("""
+            SELECT CASE WHEN annee = 2024 THEN 'test' ELSE 'entrainement' END AS jeu,
+                COUNT(*) AS cellules, SUM(poids) AS victimes
+            FROM victimes_ml GROUP BY CASE WHEN annee = 2024 THEN 'test' ELSE 'entrainement' END
+            ORDER BY jeu
+        """)
+        # Deux contextes à prédire : nous ne créons aucun individu synthétique.
+        contexts = testing.select("annee", "milieu").distinct()
+        probabilities = []
+        for row in (model.transform(contexts).select("annee", "milieu", "prediction", "probability")
+                    .orderBy("milieu").collect()):
+            result = row.asDict()
+            # Conversion du vecteur Spark pour la restitution JSON/HTML seulement.
+            result["probabilites"] = result.pop("probability").toArray().tolist()
+            probabilities.append(result)
+        return {"metriques": metrics, "matrice": records(confusion),
+                "predictions": probabilities, "effectifs": records(counts)}
+    finally:
+        predicted.unpersist()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["collect", "inspect", "simulate", "stream", "analyse"])
+    parser.add_argument("command", choices=["collect", "inspect", "simulate", "stream", "analyse", "train"])
     parser.add_argument("--interval", type=float, default=3.0)
     parser.add_argument("--available-now", action="store_true")
     args = parser.parse_args()
@@ -283,6 +379,10 @@ def main():
                     query.awaitTermination()
                 except KeyboardInterrupt:
                     query.stop()
+            elif args.command == "train":
+                frame = load_processed(spark)
+                model = train_model(spark, frame)
+                print(json.dumps(evaluate_model(spark, frame, model), ensure_ascii=False, indent=2))
             else:
                 print(json.dumps({k: records(v) for k, v in analysis(spark, load_processed(spark)).items()}, ensure_ascii=False, indent=2))
         finally:
