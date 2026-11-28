@@ -38,6 +38,8 @@ Nous utilisons les ressources XLSX des quatre fiches suivantes, dans la thémati
 
 Nous récupérons les URL de ressources par l’API CKAN `https://data.gov.ma/data/api/3/action/package_show?id=<identifiant>`. La commande de collecte affiche l’URL de téléchargement retournée et conserve les fichiers XLSX sans modifier leur contenu.
 
+Nous avons rencontré une interruption de connexion du portail lors d’une nouvelle exécution. Nous retentons les connexions jusqu’à trois fois. Si l’actualisation reste impossible, le notebook l’indique et réutilise les quatre fichiers bruts livrés, en appliquant les mêmes contrôles. Nous ne remplaçons pas une donnée absente par une valeur inventée ; sans les quatre copies locales, l’exécution s’arrête.
+
 Nous avons ouvert chacun des quatre classeurs avant de définir le schéma du pipeline :
 
 | Année | Feuille | Colonnes exactes | Lignes de données |

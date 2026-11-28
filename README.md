@@ -33,12 +33,16 @@ Nous stockons tous les fichiers de fonctionnement dans `processus_bigdata/` sous
 
 ## Prérequis et installation
 
-Nous utilisons **Python 3.11**, **Java 17** et **Apache Spark 3.5.7**, installé par le paquet PySpark. Les versions des dépendances directes figurent dans `requirements.txt`. Nous exécutons les commandes depuis la racine du projet, avec le même interpréteur Python dans les deux terminaux.
+Nous utilisons **Python 3.11**, **Java 17** et **Apache Spark 3.5.7**, installé par le paquet PySpark. Les versions des dépendances directes figurent dans `requirements.txt`. Nous exécutons les commandes depuis la racine du projet, avec le même interpréteur Python dans les deux terminaux. Les commandes ci-dessous ciblent PowerShell sous Windows.
 
-```text
-python --version
+Nous plaçons l’environnement Python dans le dossier temporaire du système, hors du dépôt :
+
+```powershell
+py -3.11 -m venv (Join-Path $env:TEMP 'processus-bigdata-env')
+$pythonProjet = Join-Path $env:TEMP 'processus-bigdata-env/Scripts/python.exe'
+& $pythonProjet --version
 java -version
-pip install -r requirements.txt
+& $pythonProjet -m pip install -r requirements.txt
 ```
 
 Nous vérifions que Java 17 est accessible et que `JAVA_HOME`, s’il est défini, désigne ce JDK. Nous n’avons pas besoin d’une installation Spark séparée.
@@ -61,9 +65,10 @@ Nous configurons ensuite chaque terminal PowerShell avant de lancer les commande
 $env:HADOOP_HOME = Join-Path $env:TEMP 'processus-bigdata-hadoop'
 $env:PATH = "$env:HADOOP_HOME\bin;$env:PATH"
 $env:PYTHONDONTWRITEBYTECODE = '1'
+$pythonProjet = Join-Path $env:TEMP 'processus-bigdata-env/Scripts/python.exe'
 ```
 
-Sous Linux ou macOS, nous n’avons pas besoin de ces utilitaires Windows. Nous conservons l’option Python `-B` dans les commandes pour éviter les dossiers `__pycache__` dans le projet.
+Sous Linux ou macOS, nous utilisons Python 3.11 et `pip install -r requirements.txt`, sans les utilitaires Windows. Nous remplaçons `& $pythonProjet` dans les commandes suivantes par notre interpréteur `python3.11`. Nous conservons l’option `-B` pour éviter les dossiers `__pycache__` dans le projet.
 
 ## Exécution du pipeline et de l’application
 
@@ -71,25 +76,25 @@ Sous Linux ou macOS, nous n’avons pas besoin de ces utilitaires Windows. Nous 
 
 Nous fournissons déjà les quatre fichiers bruts. Nous pouvons les récupérer à nouveau avec l’API CKAN, puis vérifier les colonnes et les sommes :
 
-```text
-python -B -m src.pipeline collect
-python -B -m src.pipeline inspect
+```powershell
+& $pythonProjet -B -m src.pipeline collect
+& $pythonProjet -B -m src.pipeline inspect
 ```
 
 Nous interrogeons `https://data.gov.ma/data/api/3/action/package_show?id=<identifiant>`, puis téléchargeons la ressource XLSX retournée. La commande de collecte affiche son URL effective.
 
 ### 2. Démarrage du streaming — terminal 1
 
-```text
-python -B -m src.pipeline stream
+```powershell
+& $pythonProjet -B -m src.pipeline stream
 ```
 
 Nous laissons cette commande active pendant la simulation.
 
 ### 3. Simulation du flux — terminal 2
 
-```text
-python -B -m src.pipeline simulate --interval 3
+```powershell
+& $pythonProjet -B -m src.pipeline simulate --interval 3
 ```
 
 Nous déposons progressivement les quatre fichiers JSON annuels. Chaque fichier contient dix lignes. Nous attendons dans le terminal 1 les quatre messages de micro-lots, soit 40 lignes au total, puis arrêtons le streaming avec `Ctrl+C`.
@@ -98,17 +103,17 @@ Le dossier de fonctionnement conserve la progression : relancer la simulation ne
 
 ### 4. Agrégations et entraînement temporel
 
-```text
-python -B -m src.pipeline analyse
-python -B -m src.pipeline train
+```powershell
+& $pythonProjet -B -m src.pipeline analyse
+& $pythonProjet -B -m src.pipeline train
 ```
 
 Nous entraînons sur les 18 cellules de victimes des années 2021–2023. Nous évaluons sur les six cellules de 2024, sans séparation aléatoire. La commande affiche l’accuracy, le F1 pondéré, une matrice de confusion pondérée complète, la référence majoritaire et les probabilités par milieu.
 
 ### 5. Application
 
-```text
-python -B -m app.server
+```powershell
+& $pythonProjet -B -m app.server
 ```
 
 Nous ouvrons [l’application locale](http://127.0.0.1:5000). Le bouton d’actualisation déclenche la lecture des sorties du streaming et les calculs Spark : agrégations, évaluation sur 2024 et prédictions à partir du modèle enregistré. Nous consultons également les micro-lots effectivement traités.
@@ -117,11 +122,11 @@ Nous ouvrons [l’application locale](http://127.0.0.1:5000). Le bouton d’actu
 
 Nous pouvons ouvrir `notebook/pipeline_securite_routiere.ipynb` dans notre lecteur de notebooks et exécuter les cellules dans l’ordre. Sans interface Jupyter, nous pouvons aussi exécuter et enregistrer toutes ses sorties avec les dépendances fournies :
 
-```text
-python -B -c "import nbformat; from nbclient import NotebookClient; p='notebook/pipeline_securite_routiere.ipynb'; n=nbformat.read(p, as_version=4); NotebookClient(n, timeout=300).execute(); nbformat.write(n, p)"
+```powershell
+& $pythonProjet -B -c "import nbformat; from nbclient import NotebookClient; p='notebook/pipeline_securite_routiere.ipynb'; n=nbformat.read(p, as_version=4); NotebookClient(n, timeout=300).execute(); nbformat.write(n, p)"
 ```
 
-Le notebook reprend la collecte, l’inspection de chaque classeur, l’harmonisation, l’arrivée progressive pendant une requête active, les requêtes SQL, l’entraînement MLlib, l’évaluation et l’interprétation.
+Le notebook reprend la collecte, l’inspection de chaque classeur, l’harmonisation, l’arrivée progressive pendant une requête active, les requêtes SQL, l’entraînement MLlib, l’évaluation et l’interprétation. Nous retentons jusqu’à trois fois une connexion interrompue. Si le portail reste inaccessible, le notebook signale l’échec d’actualisation et utilise les quatre XLSX bruts fournis, après les mêmes contrôles de structure et de totaux. La commande `collect` conserve un échec explicite lorsqu’un téléchargement ne peut pas aboutir.
 
 ## Structure du dépôt
 
