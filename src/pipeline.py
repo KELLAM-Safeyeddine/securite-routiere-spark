@@ -6,6 +6,7 @@ Les fichiers de fonctionnement sont placés hors du dépôt.
 
 import argparse
 from decimal import Decimal
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import tempfile
 import time
 import unicodedata
 from urllib.parse import urlencode
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from openpyxl import load_workbook
@@ -52,20 +54,32 @@ def normalize(value):
     return " ".join("".join(c for c in text if not unicodedata.combining(c)).lower().split())
 
 
+def fetch(url):
+    """Retente une connexion interrompue, sans masquer un échec définitif."""
+    for attempt in range(3):
+        try:
+            request = Request(url, headers={"User-Agent": "EMSI-SecuriteRoutiere/1.0"})
+            with urlopen(request, timeout=20) as response:
+                return response.read()
+        except (URLError, HTTPException, TimeoutError, ConnectionError):
+            if attempt == 2:
+                raise
+            print(f"Connexion interrompue ; nouvelle tentative {attempt + 2}/3", flush=True)
+            time.sleep(attempt + 1)
+
+
 def download():
     """Résout les ressources avec CKAN et conserve les XLSX bruts."""
     (ROOT / "data").mkdir(exist_ok=True)
     for year, slug in SOURCES.items():
         api = f"{PORTAL}/api/3/action/package_show?{urlencode({'id': slug})}"
-        with urlopen(Request(api, headers={"User-Agent": "EMSI-SecuriteRoutiere/1.0"}), timeout=60) as response:
-            metadata = json.load(response)
+        metadata = json.loads(fetch(api))
         if not metadata.get("success"):
             raise ValueError(f"Échec CKAN pour {year}")
         resources = [r for r in metadata["result"]["resources"] if r["format"].upper() == "XLSX"]
         if len(resources) != 1:
             raise ValueError(f"{year} : une ressource XLSX unique est attendue")
-        with urlopen(resources[0]["url"], timeout=60) as response:
-            content = response.read()
+        content = fetch(resources[0]["url"])
         target = ROOT / "data" / f"accidents_{year}.xlsx"
         stage = target.with_suffix(".part")
         stage.write_bytes(content)
