@@ -1,6 +1,6 @@
 # Sécurité routière au Maroc avec Apache Spark
 
-Nous construisons un pipeline de collecte, d’ingestion progressive, d’analyse SQL et de classification à partir des statistiques NARSA de 2021 à 2024. Notre application Flask présente les résultats calculés par Spark.
+Nous construisons un pipeline de collecte, d’ingestion progressive et d’analyse SQL des statistiques NARSA 2021–2024. Nous utilisons deux méthodes Spark MLlib : une régression linéaire du nombre annuel d’accidents et une forêt aléatoire de reconnaissance du milieu à partir de ratios de gravité. Notre application Flask présente les résultats calculés par Spark.
 
 ## Données et problématique
 
@@ -13,9 +13,9 @@ Nous utilisons quatre jeux de données de la thématique **Sécurité routière*
 | 2023 | [Statistiques des accidents 2023](https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2023) | `data/accidents_2023.xlsx` |
 | 2024 | [Statistiques des accidents 2024](https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2024) | `data/accidents_2024.xlsx` |
 
-Nous avions retenu la prédiction de la gravité d’un accident à partir de ses caractéristiques. L’inspection des quatre fichiers montre qu’ils contiennent uniquement des totaux annuels par milieu, sans accident individuel ni caractéristiques associées. Nous adaptons donc la classification à la **gravité des victimes selon le milieu**, avec les effectifs comme poids. Cette adaptation se distingue de la problématique initialement validée par l’enseignante.
+Nous avions retenu la prédiction de la gravité d’un accident à partir de ses caractéristiques. Les quatre fichiers contiennent uniquement des totaux annuels par milieu. Nous adaptons la problématique : **analyser l’évolution annuelle des accidents et reconnaître les profils de gravité associés à l’agglomération et au milieu hors agglomération**. Cette orientation se distingue de la problématique initialement validée par l’enseignante ; nous ne la présentons pas comme déjà validée.
 
-Nous cherchons à comparer les volumes et la gravité observée entre agglomération et hors agglomération, pour orienter les actions de prévention. Le modèle estime une distribution de gravité selon le milieu ; nous ne le présentons pas comme un prédicteur de gravité par accident.
+Nous cherchons à comparer les volumes et les conséquences corporelles pour orienter la prévention. Chaque observation ML représente une année et un milieu : huit observations au total, sans pondération par les victimes. La forêt reconnaît le milieu d’un bilan déjà observé ; elle ne définit pas une classe de risque faible/élevé et ne prédit pas la gravité individuelle.
 
 ## Architecture
 
@@ -24,22 +24,25 @@ data.gov.ma / API CKAN → 4 XLSX bruts
     → dépliage en lots JSON annuels → dossier surveillé
     → Spark Structured Streaming → nettoyage Spark SQL → Parquet
     → agrégations Spark SQL
-    → Pipeline MLlib : encodage du milieu → régression logistique multinomiale
-       entraînement 2021–2023 / test 2024, pondération par les effectifs
+    → pivot Spark SQL → 8 contextes année–milieu et 3 ratios de gravité
+    → Pipeline MLlib LinearRegression : année + milieu → nombre d’accidents
+    → Pipeline MLlib RandomForestClassifier : ratios → milieu
+       entraînement 2021–2023 (6 lignes) / test 2024 (2 lignes)
+    → réentraînement distinct de la régression sur 2021–2024 → scénario 2025–2035
     → backend Flask appelant Spark → page HTML
 ```
 
-Nous stockons tous les fichiers de fonctionnement dans `processus_bigdata/` sous le dossier temporaire du système, obtenu avec `tempfile.gettempdir()`. Les checkpoints, les lots simulés, les Parquet et le modèle restent hors du dépôt. Le notebook emploie un autre dossier temporaire isolé, supprimé à la fin de son exécution.
+Nous stockons les fichiers de fonctionnement dans `processus_bigdata/` sous le dossier temporaire du système, obtenu avec `tempfile.gettempdir()`. Les checkpoints, lots simulés, Parquet et modèles restent hors du dépôt. Le notebook emploie un autre dossier temporaire isolé, supprimé à la fin. Les trois sauvegardes dans `models_v2/` sont la régression de test, la forêt et la régression finale : elles correspondent à deux méthodes, avec deux ajustements de la régression. Un ancien dossier `model/` de classification des victimes n’est plus utilisé ; nous exécutons `train` pour reconstruire les nouveaux modèles.
 
 ## Prérequis et installation
 
 Nous utilisons **Python 3.11**, **Java 17** et **Apache Spark 3.5.7**, installé par le paquet PySpark. Les versions des dépendances directes figurent dans `requirements.txt`. Nous exécutons les commandes depuis la racine du projet, avec le même interpréteur Python dans les deux terminaux. Les commandes ci-dessous ciblent PowerShell sous Windows.
 
-Nous plaçons l’environnement Python dans le dossier temporaire du système, hors du dépôt :
+Nous plaçons l’environnement Python dans un dossier local persistant, hors du dépôt :
 
 ```powershell
-py -3.11 -m venv (Join-Path $env:TEMP 'processus-bigdata-env')
-$pythonProjet = Join-Path $env:TEMP 'processus-bigdata-env/Scripts/python.exe'
+py -3.11 -m venv (Join-Path $env:LOCALAPPDATA 'EMSI/processus-bigdata-env')
+$pythonProjet = Join-Path $env:LOCALAPPDATA 'EMSI/processus-bigdata-env/Scripts/python.exe'
 & $pythonProjet --version
 java -version
 & $pythonProjet -m pip install -r requirements.txt
@@ -52,7 +55,7 @@ Sous Windows, nous utilisons `winutils.exe` et `hadoop.dll` de la version 3.3.5 
 Nous exécutons cette installation une fois dans PowerShell :
 
 ```powershell
-$env:HADOOP_HOME = Join-Path $env:TEMP 'processus-bigdata-hadoop'
+$env:HADOOP_HOME = Join-Path $env:LOCALAPPDATA 'EMSI/processus-bigdata-hadoop'
 $hadoopBin = Join-Path $env:HADOOP_HOME 'bin'
 New-Item -ItemType Directory -Path $hadoopBin -Force | Out-Null
 Invoke-WebRequest 'https://raw.githubusercontent.com/cdarlint/winutils/master/hadoop-3.3.5/bin/winutils.exe' -OutFile (Join-Path $hadoopBin 'winutils.exe')
@@ -62,10 +65,10 @@ Invoke-WebRequest 'https://raw.githubusercontent.com/cdarlint/winutils/master/ha
 Nous configurons ensuite chaque terminal PowerShell avant de lancer les commandes du projet :
 
 ```powershell
-$env:HADOOP_HOME = Join-Path $env:TEMP 'processus-bigdata-hadoop'
+$env:HADOOP_HOME = Join-Path $env:LOCALAPPDATA 'EMSI/processus-bigdata-hadoop'
 $env:PATH = "$env:HADOOP_HOME\bin;$env:PATH"
 $env:PYTHONDONTWRITEBYTECODE = '1'
-$pythonProjet = Join-Path $env:TEMP 'processus-bigdata-env/Scripts/python.exe'
+$pythonProjet = Join-Path $env:LOCALAPPDATA 'EMSI/processus-bigdata-env/Scripts/python.exe'
 ```
 
 Sous Linux ou macOS, nous utilisons Python 3.11 et `pip install -r requirements.txt`, sans les utilitaires Windows. Nous remplaçons `& $pythonProjet` dans les commandes suivantes par notre interpréteur `python3.11`. Nous conservons l’option `-B` pour éviter les dossiers `__pycache__` dans le projet.
@@ -108,7 +111,9 @@ Le dossier de fonctionnement conserve la progression : relancer la simulation ne
 & $pythonProjet -B -m src.pipeline train
 ```
 
-Nous entraînons sur les 18 cellules de victimes des années 2021–2023. Nous évaluons sur les six cellules de 2024, sans séparation aléatoire. La commande affiche l’accuracy, le F1 pondéré, une matrice de confusion pondérée complète, la référence majoritaire et les probabilités par milieu.
+Nous entraînons les deux modèles évalués sur six contextes des années 2021–2023 et testons sur les deux contextes de 2024, sans séparation aléatoire. La commande recharge les modèles sauvegardés et affiche MAE/RMSE pour la régression, accuracy/F1 pondéré et matrice 2 × 2 pour la forêt, références de comparaison et prédictions 2024. Une régression distincte réentraînée sur les huit lignes produit le scénario 2025–2035 ; elle ne sert pas aux métriques du test 2024.
+
+La régression utilise l’année centrée sur 2021 et le milieu binaire ; elle impose une pente commune aux deux milieux. La forêt utilise uniquement `100 × tués / accidents`, `100 × blessés graves / accidents` et `victimes / accidents`, calculés sans arrondi en Spark SQL. Le milieu est sa cible. Nous fixons 50 arbres, une profondeur maximale de 2 et une graine de 42 avant le test. La référence de régression reconduit 2023 par milieu. La référence de classification choisit l’agglomération, les deux classes étant à égalité dans l’entraînement.
 
 ### 5. Application
 
@@ -116,14 +121,14 @@ Nous entraînons sur les 18 cellules de victimes des années 2021–2023. Nous �
 & $pythonProjet -B -m app.server
 ```
 
-Nous ouvrons [l’application locale](http://127.0.0.1:5000). Le bouton d’actualisation déclenche la lecture des sorties du streaming et les calculs Spark : agrégations, évaluation sur 2024 et prédictions à partir du modèle enregistré. Nous consultons également les micro-lots effectivement traités.
+Nous ouvrons [l’application locale](http://127.0.0.1:5000). Le bouton d’actualisation déclenche les calculs Spark : agrégations, évaluation des deux modèles sur 2024 et scénario 2025–2035 à partir des sauvegardes. Nous consultons aussi les micro-lots effectivement traités. Nous redémarrons un serveur déjà lancé après mise à jour du code.
 
 ### 6. Notebook
 
 Nous pouvons ouvrir `notebook/pipeline_securite_routiere.ipynb` dans notre lecteur de notebooks et exécuter les cellules dans l’ordre. Sans interface Jupyter, nous pouvons aussi exécuter et enregistrer toutes ses sorties avec les dépendances fournies :
 
 ```powershell
-& $pythonProjet -B -c "import nbformat; from nbclient import NotebookClient; p='notebook/pipeline_securite_routiere.ipynb'; n=nbformat.read(p, as_version=4); NotebookClient(n, timeout=300).execute(); nbformat.write(n, p)"
+& $pythonProjet -B -c "import nbformat; from nbclient import NotebookClient; p='notebook/pipeline_securite_routiere.ipynb'; n=nbformat.read(p, as_version=4); NotebookClient(n, timeout=600).execute(); nbformat.write(n, p)"
 ```
 
 Le notebook reprend la collecte, l’inspection de chaque classeur, l’harmonisation, l’arrivée progressive pendant une requête active, les requêtes SQL, l’entraînement MLlib, l’évaluation et l’interprétation. Nous retentons jusqu’à trois fois une connexion interrompue. Si le portail reste inaccessible, le notebook signale l’échec d’actualisation et utilise les quatre XLSX bruts fournis, après les mêmes contrôles de structure et de totaux. La commande `collect` conserve un échec explicite lorsqu’un téléchargement ne peut pas aboutir.
@@ -139,6 +144,7 @@ app/server.py                          backend Flask appelant Spark
 app/templates/index.html               interface de consultation
 notebook/pipeline_securite_routiere.ipynb
 docs/rapport.md
+docs/fiche_projet.html                  explication détaillée et résultats statiques
 docs/assets/logo_emsi.png
 docs/assets/logo_honoris.jpg
 ```
@@ -151,13 +157,19 @@ Nous obtenons 40 observations agrégées et huit bilans année–milieu. En 2024
 
 Nous observons **1,644 tué pour 100 accidents en agglomération**, contre **7,537 hors agglomération** en 2024. Nous distinguons la prévention du volume élevé en agglomération et l’étude de la gravité plus forte hors agglomération. Ces ratios ne représentent pas une probabilité d’accident mortel.
 
-Sur 2024, nous obtenons une accuracy de **0,911238** et un F1 pondéré de **0,868918**. Le modèle prédit la classe « blessé léger » pour les deux milieux et égale la référence majoritaire. Nous ne détectons donc aucun blessé grave ni tué avec la décision de classe : l’accuracy élevée reflète principalement le déséquilibre des effectifs. Nous présentons la matrice et les probabilités dans le notebook, le rapport et l’application.
+Nous obtenons sur 2024 une **MAE de 8 724,5** et une **RMSE de 12 297,128 accidents par contexte** pour la régression. La reconduction de 2023 donne une MAE de 9 999,0 et une RMSE de 12 173,707 : la MAE s’améliore mais la RMSE se dégrade légèrement, avec une sous-estimation d’environ 17 391 accidents en agglomération.
+
+La forêt obtient une **accuracy de 1,000 et un F1 pondéré de 1,000**, contre 0,500 et 0,333 pour la référence constante. Les deux contextes 2024 sont correctement reconnus ; un test de deux observations ne suffit pas à démontrer une généralisation robuste. La matrice compte des contextes, sans pondération par les victimes.
+
+Le scénario de la régression réentraînée sur 2021–2024 aboutit à environ **243 183 accidents en 2035**. Nous l’interprétons uniquement comme un prolongement de tendance. L’ajout de 2024 fait passer la pente par milieu de 2 162 à 4 779,35 accidents par an, ce qui montre sa sensibilité à un historique très court.
 
 ## Limites
 
 Nous harmonisons le premier en-tête qui varie entre `Année 2021` et `Année 2024`. Les deux colonnes de milieu et les cinq libellés d’indicateurs sont identiques dans les versions inspectées. Nous contrôlons leur structure à chaque lecture et interrompons le traitement si elle change, plutôt que d’ignorer une nouvelle colonne. Nous excluons la colonne nationale `Total` des calculs pour éviter le double comptage.
 
-Nous disposons de huit contextes année–milieu, de trois années d’entraînement et d’une seule année de test. Les effectifs pondérés ne sont pas autant d’observations individuelles indépendantes. Nous n’avons ni exposition au trafic, ni météo, ni véhicule, ni âge, ni identifiant d’accident. Nous ne pouvons pas établir de causalité ou mesurer la performance d’une classification individuelle. La classe « tué » décrit une victime et ne compte pas les accidents mortels. Nous gardons la problématique initiale comme perspective nécessitant des données individuelles adaptées.
+Nous disposons de huit contextes année–milieu, dont seulement deux au test : une erreur change l’accuracy de 50 points. Les contextes d’une même année partagent une situation nationale ; nous ne supposons pas leur indépendance. Nous n’avons ni exposition au trafic, ni météo, ni véhicule, ni âge, ni identifiant d’accident.
+
+La forêt reconnaît un milieu à partir de ratios déjà observés, sans prévoir de futurs accidents ou une classe de gravité. Ses probabilités ne sont pas calibrées. Les tués pour 100 accidents ne représentent pas une proportion d’accidents mortels. La régression suppose une évolution linéaire avec pente commune aux milieux et ignore les ruptures de tendance. Nous présentons 2025–2035 comme un scénario indicatif, sans intervalle de prévision validé. Nous conservons les valeurs réelles du modèle, y compris une éventuelle estimation négative à signaler ; les arrondis ne servent qu’à l’affichage. Nous ne revendiquons ni causalité, ni prévision fiable à long terme, ni classification individuelle.
 
 ## Équipe et encadrement
 

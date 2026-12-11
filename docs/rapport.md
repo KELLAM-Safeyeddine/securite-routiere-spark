@@ -2,7 +2,7 @@
   <img src="assets/logo_emsi.png" alt="EMSI" width="240">
   <img src="assets/logo_honoris.jpg" alt="Honoris United Universities" width="210">
 
-  <h1>Sécurité routière au Maroc<br>Analyse Spark et classification de la gravité des victimes</h1>
+  <h1>Sécurité routière au Maroc<br>Évolution des accidents et reconnaissance des profils de milieu avec Spark MLlib</h1>
 
   <p><strong>Mini-projet — Contrôle Processus décisionnel Big Data</strong></p>
 
@@ -19,11 +19,11 @@
 
 ## 1. Contexte et problématique
 
-Nous cherchons à exploiter les données ouvertes de sécurité routière pour orienter la prévention au Maroc. Nous construisons une chaîne qui collecte quatre classeurs NARSA, simule leur arrivée progressive, les traite avec Structured Streaming et Spark SQL, puis applique un Pipeline MLlib. Nous exposons les résultats dans une application Flask dont le backend appelle Spark.
+Nous étudions les statistiques NARSA pour distinguer le volume des accidents de leurs conséquences corporelles, en agglomération et hors agglomération. Nous construisons un pipeline de collecte, Structured Streaming, Spark SQL et Spark MLlib, puis exposons ses résultats dans une application Flask.
 
-Notre problématique initiale, validée par l’enseignante, était de prédire la gravité d’un accident à partir de ses caractéristiques. L’inspection préalable révèle que les quatre classeurs contiennent uniquement des tableaux de totaux annuels. Nous ne disposons d’aucune ligne décrivant un accident ou ses caractéristiques.
+Notre objectif initial, validé par l’enseignante, concernait la gravité d’un accident individuel. Les quatre fichiers sont des totaux annuels sans caractéristiques individuelles. Nous retenons donc la problématique adaptée : **analyser l’évolution annuelle des accidents et reconnaître les profils de gravité associés aux deux milieux**. Nous ne présentons pas cette nouvelle orientation comme déjà validée par l’enseignante.
 
-Nous avons donc retenu une adaptation : **classifier la gravité des victimes selon le milieu, en utilisant les effectifs agrégés comme poids**. Nous distinguons cette décision méthodologique de la validation enseignante de la problématique initiale. Nous ne présentons jamais une victime comme un accident. Notre modèle fournit une distribution estimée de gravité pour deux milieux ; il ne prédit pas la gravité d’un accident individuel.
+Nous utilisons deux méthodes MLlib : LinearRegression estime le nombre d’accidents à partir de l’année et du milieu ; RandomForestClassifier reconnaît le milieu à partir de trois ratios observés. Il s’agit d’une exploration sur huit observations agrégées. La forêt ne prédit ni une classe de gravité individuelle ni un niveau de risque faible/élevé.
 
 ## 2. Présentation et inspection des sources
 
@@ -51,74 +51,78 @@ Nous avons ouvert chacun des quatre classeurs avant de définir le schéma du pi
 
 Les cinq libellés sont, pour chaque année : `Total Accidents`, `Tués`, `Blessés Graves`, `Blessés légers`, `Total Victimes`. La première colonne contient des indicateurs, malgré son en-tête annuel. Les trois autres contiennent leurs effectifs. Nous ne disposons donc pas d’une table d’accidents.
 
-## 3. Démarche
+## 3. Collecte, harmonisation et ingestion
 
-### 3.1. Collecte et harmonisation
+Nous récupérons les quatre ressources avec CKAN et conservons les XLSX bruts. Notre lecture vérifie les en-têtes, les indicateurs, les valeurs entières non négatives, les sommes par milieu et le total des victimes. Si le portail reste inaccessible après trois tentatives, le notebook signale l’échec et utilise les copies livrées, soumises aux mêmes contrôles.
 
-Nous utilisons Python pour la requête CKAN et la lecture XLSX avec openpyxl. Nous vérifions les feuilles, les en-têtes, les cinq libellés attendus et le caractère entier, non négatif et non manquant des valeurs. Nous contrôlons, pour chaque indicateur, que les deux milieux donnent le total national. Nous vérifions aussi que les trois classes de victimes donnent le total des victimes, dans chacun des deux milieux et au niveau national. Les quatre classeurs satisfont ces contrôles.
+Nous déplions les deux colonnes de milieu. Le schéma devient `annee, milieu, indicateur, nombre`. Nous normalisons les libellés avec CASE, trim, lower et CAST en Spark SQL. La colonne nationale Total sert au contrôle ; nous l’excluons des observations pour éviter le double comptage. Nous obtenons **40 observations d’indicateurs**, puis **huit contextes année–milieu** après pivot SQL.
 
-Nous extrayons l’année du contexte du classeur, contrôlé contre son premier en-tête, puis transformons les colonnes de milieu en lignes. La correspondance est la suivante :
-
-| Élément source | Élément harmonisé |
+| Libellé source | Valeur harmonisée |
 |---|---|
-| Année 2021 / 2022 / 2023 / 2024 | `annee`, entier de 2021 à 2024 |
-| Agglomération | `milieu = agglomeration` |
-| Hors agglomération | `milieu = hors_agglomeration` |
-| Total Accidents | `indicateur = accidents` |
-| Tués | `indicateur = tues` |
-| Blessés Graves | `indicateur = blesses_graves` |
-| Blessés légers | `indicateur = blesses_legers` |
-| Total Victimes | `indicateur = victimes` |
-| Valeur numérique de la cellule | `nombre`, entier long |
-| Colonne Total | Contrôle de cohérence, exclue des observations |
+| Agglomération / Hors agglomération | agglomeration / hors_agglomeration |
+| Total Accidents | accidents |
+| Tués | tues |
+| Blessés Graves | blesses_graves |
+| Blessés légers | blesses_legers |
+| Total Victimes | victimes |
 
-Nous obtenons 40 observations : quatre années, deux milieux et cinq indicateurs. La clé est `(annee, milieu, indicateur)`. Nous ne fusionnons pas les totaux avec les composantes. Le schéma est identique entre années après extraction du millésime ; nous documentons cette différence réelle sans supposer d’autres changements absents des fichiers inspectés.
+Nous démarrons une requête Structured Streaming sur un dossier JSON surveillé. La simulation dépose progressivement un fichier annuel de dix lignes, d’abord écrit hors du dossier puis renommé atomiquement. `maxFilesPerTrigger=1` limite le micro-lot à un fichier. Le notebook démarre le stream avant les arrivées et attend le traitement de chaque année.
 
-### 3.2. Traitement en temps réel simulé
+Dans foreachBatch, nous exécutons les contrôles SQL dans la session du lot. Nous écrivons une partition Parquet par numéro de micro-lot ; retraiter ce numéro remplace sa sortie et ne l’ajoute pas une seconde fois. Le checkpoint conserve la progression, la simulation ne redépose pas une année existante et nous contrôlons les doublons entre lots. Le flux simule la publication de bilans annuels, sans événements d’accidents en direct. Les checkpoints, sorties et modèles restent hors Git dans le dossier temporaire du système.
 
-Nous déposons un fichier JSON de dix lignes par année, avec un délai réglable. Le dépôt est atomique : nous écrivons d’abord un fichier provisoire hors du dossier surveillé puis le renommons dans celui-ci. Le stream ne lit donc pas un fichier partiellement écrit.
+## 4. Prétraitement Spark SQL et construction des contextes ML
 
-Nous utilisons `spark.readStream` avec un schéma explicite et `maxFilesPerTrigger=1`. Chaque micro-lot passe par `foreachBatch`. Nous normalisons les libellés et contrôlons les données par Spark SQL avant d’écrire le Parquet. Nous enregistrons le numéro de lot, son année et le nombre de lignes après l’écriture réussie.
+Nous pivotons les cinq indicateurs avec SUM(CASE WHEN ...) et GROUP BY année, milieu. Nous calculons les totaux nationaux par somme des deux milieux et les évolutions annuelles avec LAG. NULLIF protège les divisions ; l’évolution de 2021 reste absente faute de données 2020.
 
-Nous conservons le checkpoint pour reprendre les lots déjà lus. Une réexécution du même numéro de lot remplace sa sortie, ce qui évite d’ajouter une deuxième copie. Nous contrôlons aussi les clés dupliquées entre lots. Les entrées de simulation ne sont pas redéposées si elles existent déjà. Tous ces fichiers restent dans le dossier temporaire du système, hors Git.
+Pour la forêt, nous calculons les trois variables suivantes sans arrondi avant apprentissage :
 
-Nous simulons l’arrivée de tableaux annuels ; nous ne prétendons pas disposer d’événements d’accidents en direct. Le notebook démarre la requête avant les dépôts et attend le traitement de chaque année : quatre micro-lots de dix observations sont ingérés.
+| Variable | Définition | Unité |
+|---|---|---|
+| tues_pour_100_accidents | 100 × tués / accidents | Tués pour 100 accidents |
+| graves_pour_100_accidents | 100 × blessés graves / accidents | Blessés graves pour 100 accidents |
+| victimes_par_accident | victimes / accidents | Victimes par accident |
 
-### 3.3. Prétraitement et analyses Spark SQL
+Le premier indicateur est parfois appelé « taux de mortalité » ; nous utilisons une formulation explicite car son dénominateur est le nombre d’accidents, et non la population. Plusieurs victimes peuvent appartenir à un accident : ce ratio ne donne pas une proportion d’accidents mortels. La part des victimes graves parmi les victimes, affichée en analyse descriptive, utilise un autre dénominateur et n’est pas une feature de la forêt.
 
-Nous réalisons le nettoyage sémantique avec des expressions SQL `CASE`, `trim`, `lower` et `CAST`. Nous interrompons le traitement si des années, milieux, indicateurs ou effectifs sont invalides. Nous contrôlons les doublons avec `GROUP BY` et `HAVING`.
+Nous exigeons les huit contextes complets et un nombre d’accidents strictement positif pour calculer ces ratios. Chaque contexte a le même poids : nous ne répliquons pas les lignes et ne pondérons plus l’entraînement par les effectifs de victimes.
 
-Nous créons ensuite une vue `bilan` par année et milieu en pivotant les indicateurs avec `SUM(CASE WHEN ...)`. Nous calculons :
+## 5. Modélisation avec Spark MLlib
 
-- les effectifs nationaux par année, en additionnant les deux milieux ;
-- les tués pour 100 accidents : `100 × tués / accidents` ;
-- la part des victimes graves : `100 × (tués + blessés graves) / victimes` ;
-- l’évolution annuelle des accidents avec `LAG`.
+### 5.1. Séparation temporelle et références
 
-Nous utilisons `NULLIF` dans les divisions. L’évolution de 2021 reste non disponible en l’absence de données 2020. Le ratio de tués pour 100 accidents est un rapport d’effectifs : il ne correspond pas à la proportion d’accidents mortels, car plusieurs victimes peuvent être liées au même accident.
+| Usage | Années | Observations |
+|---|---|---:|
+| Entraînement des deux modèles évalués | 2021–2023 | 6 |
+| Test des deux modèles | 2024 | 2 |
+| Réentraînement de la régression de projection | 2021–2024 | 8 |
 
-### 3.4. Classification MLlib et séparation temporelle
+Nous fixons les choix de modèle avant le test, sans recherche d’hyperparamètres sur 2024. Nous conservons les deux observations 2024 hors des modèles évalués. La référence de régression reconduit, dans chaque milieu, le nombre d’accidents de 2023. La référence de classification prédit toujours la classe majoritaire de l’entraînement ; les classes étant à égalité (trois contextes chacune), nous choisissons le code 0 par convention.
 
-Nous limitons la table ML aux trois indicateurs de victimes. Nous définissons les classes 0 = blessé léger, 1 = blessé grave et 2 = tué. Chaque cellule année–milieu–classe porte un poids égal à son effectif.
+### 5.2. Régression linéaire des accidents annuels
 
-| Jeu | Années | Cellules agrégées | Victimes comptabilisées |
-|---|---|---:|---:|
-| Entraînement | 2021–2023 | 18 | 519 596 |
-| Test | 2024 | 6 | 211 148 |
+Nous construisons un Pipeline SQLTransformer → VectorAssembler → LinearRegression. Le SQLTransformer prépare l’année centrée (année − 2021) et le milieu binaire (0 = agglomération, 1 = hors agglomération). La cible est le nombre annuel d’accidents. Nous utilisons une régression avec intercept, regParam=0 et solver=normal.
 
-Nous utilisons le milieu comme seule variable explicative. L’année sert à séparer les jeux et n’entre pas dans les features. Les effectifs, la classe et les totaux annuels ne sont pas des features. Nous ne créons aucune ligne individuelle artificielle.
+Le modèle s’écrit : accidents estimés = intercept + coefficient année × (année − 2021) + coefficient milieu × code du milieu. Ce choix parcimonieux impose une pente commune aux deux milieux ; sans interaction année–milieu, il ne représente pas leurs éventuelles dynamiques distinctes. Le centrage de l’année améliore l’interprétation de l’intercept sans changer la forme du modèle.
 
-Nous construisons un Pipeline : `StringIndexer` → `OneHotEncoder` → `VectorAssembler` → `LogisticRegression`, en mode multinomial. Nous choisissons une régularisation L2 de 0,01, au maximum 100 itérations et une tolérance de 10⁻⁸. Les transformations apprises et le classifieur sont ajustés uniquement sur 2021–2023. Nous ne choisissons pas les paramètres à partir des métriques de 2024.
+Nous mesurons MAE et RMSE en nombre d’accidents par contexte sur les deux lignes de 2024. Nous montrons aussi les erreurs par milieu afin de ne pas masquer un écart important par une moyenne. Une erreur signée négative correspond à une sous-estimation.
 
-Nous évaluons avec `MulticlassClassificationEvaluator`, en utilisant `weightCol` pour l’accuracy et le F1 pondéré. Nous calculons la matrice avec les sommes des poids par classe réelle et classe prédite. Ces calculs respectent les effectifs observés ; ils ne rendent pas les victimes indépendantes et ne mesurent pas une performance individuelle. Nous comparons le modèle à une référence majoritaire déterminée sur l’entraînement.
+### 5.3. Forêt aléatoire de reconnaissance du milieu
 
-### 3.5. Application
+Nous construisons un Pipeline VectorAssembler → RandomForestClassifier. Les features sont uniquement les trois ratios SQL. La cible vaut 0 pour l’agglomération et 1 pour le milieu hors agglomération. Nous excluons l’année, le milieu et son code des features de la forêt.
 
-Nous développons un backend Flask et une page HTML. À chaque actualisation, le backend ouvre les sorties Parquet du streaming, exécute les agrégations Spark SQL, recharge le Pipeline MLlib enregistré, recalcule les métriques sur 2024 et produit les probabilités pour les deux milieux. Nous montrons également les informations des micro-lots effectivement traités. Nous n’utilisons pas de résultats numériques codés en dur dans l’interface.
+Nous fixons 50 arbres, profondeur maximale 2, maxBins=8, featureSubsetStrategy=sqrt et seed=42. Une faible profondeur borne la complexité mais ne compense pas les six observations d’entraînement. Nous évaluons accuracy, F1 pondéré par le support et matrice de confusion 2 × 2 avec Spark. Les valeurs de la matrice comptent des contextes année–milieu, et non des victimes.
 
-## 4. Résultats et interprétation
+Les ratios d’un contexte doivent déjà être connus pour le classifier. Nous reconnaissons rétrospectivement un profil de milieu ; nous ne prédisons pas la gravité avant un accident. Les probabilités produites par la forêt ne sont pas calibrées sur un échantillon indépendant.
 
-### 4.1. Évolution nationale
+### 5.4. Scénario 2025–2035
+
+Après la phase d’évaluation, nous réentraînons une régression distincte sur les huit lignes 2021–2024. Nous projetons chaque milieu de 2025 à 2035 et additionnons ses deux estimations pour le total national. Nous conservons la régression de test sauvegardée séparément : le modèle réentraîné avec 2024 ne sert jamais à calculer les métriques de test 2024.
+
+Nous appelons cette sortie un **scénario de prolongement linéaire**, sans intervalle de prévision validé. Onze ans au-delà de 2024 constituent un horizon éloigné de quatre années d’historique. Le modèle ignore les ruptures de tendance, l’exposition au trafic et les politiques futures. La régression n’est pas contrainte à des valeurs positives ; nous ne tronquons pas silencieusement une éventuelle estimation négative. Les arrondis sont réservés à l’affichage et les totaux sont calculés avant arrondi.
+
+## 6. Résultats
+
+### 6.1. Bilan descriptif
 
 | Année | Accidents | Tués | Blessés graves | Blessés légers | Victimes |
 |---|---:|---:|---:|---:|---:|
@@ -127,65 +131,75 @@ Nous développons un backend Flask et une page HTML. À chaque actualisation, le
 | 2023 | 123 274 | 3 819 | 11 686 | 167 645 | 183 150 |
 | 2024 | 143 272 | 4 024 | 14 718 | 192 406 | 211 148 |
 
-Nous observons une baisse du nombre d’accidents en 2022, puis une hausse en 2023 et 2024. L’augmentation de 2023 à 2024 atteint **16,222 %**. Nous ne pouvons pas attribuer cette évolution à un facteur particulier sans données sur le trafic, le recensement et les circonstances.
+Nous observons +16,222 % d’accidents de 2023 à 2024. En 2024, nous comptons 114 957 accidents en agglomération contre 28 315 hors agglomération. Les tués pour 100 accidents valent respectivement 1,644 et 7,537. La part de victimes graves, tués inclus, est de 8,288 % en agglomération et 10,823 % hors agglomération. Nous séparons les volumes des conséquences sans attribuer ces différences à une cause identifiée.
 
-### 4.2. Comparaison des milieux en 2024
+### 6.2. Évaluation sur 2024
 
-| Milieu | Accidents | Tués | Victimes | Tués pour 100 accidents | Part grave parmi les victimes |
-|---|---:|---:|---:|---:|---:|
-| Agglomération | 114 957 | 1 890 | 162 132 | 1,644 | 8,288 % |
-| Hors agglomération | 28 315 | 2 134 | 49 016 | 7,537 | 10,823 % |
+Nous obtenons les résultats suivants après rechargement des modèles sauvegardés :
 
-Nous observons un volume d’accidents plus important en agglomération et une gravité relative plus élevée hors agglomération. Le ratio de tués pour 100 accidents y est environ 4,58 fois celui de l’agglomération. Ce constat justifie d’examiner séparément le volume et les conséquences corporelles, sans déduire un risque individuel ou une causalité.
-
-### 4.3. Classification sur l’année non vue 2024
-
-| Méthode | Accuracy pondérée | F1 pondéré |
+| Régression | MAE (accidents par contexte) | RMSE (accidents par contexte) |
 |---|---:|---:|
-| Régression logistique multinomiale MLlib | 0,911238 | 0,868918 |
-| Classe majoritaire de 2021–2023 | 0,911238 | 0,868918 |
+| LinearRegression, entraînement 2021–2023 | 8 724,500 | 12 297,128 |
+| Reconduction des effectifs de 2023 | 9 999,000 | 12 173,707 |
 
-Nous prédisons « blessé léger » pour les deux milieux. La matrice pondérée complète est la suivante ; les lignes correspondent aux classes réelles et les colonnes aux classes prédites :
-
-| Réelle / Prédite | Blessé léger | Blessé grave | Tué |
+| Milieu en 2024 | Accidents observés | Estimation | Erreur signée (estimation − observation) |
 |---|---:|---:|---:|
-| Blessé léger | 192 406 | 0 | 0 |
-| Blessé grave | 14 718 | 0 | 0 |
-| Tué | 4 024 | 0 | 0 |
+| Agglomération | 114 957 | 97 566,3 | -17 390,7 |
+| Hors agglomération | 28 315 | 28 256,7 | -58,3 |
 
-Nous obtenons ainsi un rappel nul pour les blessés graves et les tués. L’accuracy de 91,12 % reflète la part des blessés légers dans le test. Le modèle n’améliore pas la décision de classe par rapport à la référence majoritaire. Nous ne revendiquons donc pas une détection efficace des victimes graves.
+Nous réduisons la MAE par rapport à la référence, mais la RMSE se dégrade légèrement. La sous-estimation en agglomération atteint environ 17 391 accidents ; la moyenne des erreurs absolues masque une forte différence entre milieux. Nous ne concluons pas à une supériorité globale de la régression sur cette seule année.
 
-Les probabilités par milieu, calculées par le Pipeline et affichées dans le notebook et l’application, permettent de lire les distributions apprises au-delà de la classe dominante. Nous les interprétons comme des estimations agrégées fondées sur trois années, sans validation de leur calibration individuelle.
+| Classification | Accuracy | F1 pondéré par le support |
+|---|---:|---:|
+| RandomForestClassifier | 1,000 | 1,000 |
+| Référence constante : agglomération | 0,500 | 0,333 |
 
-| Milieu | P(blessé léger) | P(blessé grave) | P(tué) | Classe prédite |
-|---|---:|---:|---:|---|
-| Agglomération | 92,576 % | 5,977 % | 1,447 % | Blessé léger |
-| Hors agglomération | 88,003 % | 7,795 % | 4,201 % | Blessé léger |
+| Milieu réel / Milieu prédit | Agglomération | Hors agglomération |
+|---|---:|---:|
+| Agglomération | 1 | 0 |
+| Hors agglomération | 0 | 1 |
 
-Nous calculons ces probabilités avec le modèle entraîné sur 2021–2023. Le milieu hors agglomération reçoit une probabilité estimée plus élevée pour les classes graves, mais la classe légère reste dominante. Nous distinguons cette distribution estimée des proportions réellement observées en 2024.
+Nous classons correctement les deux contextes 2024. La matrice totalise deux observations : nous ne présentons pas ce résultat comme une preuve de généralisation. Le F1 pondéré repose ici sur un support d’une observation par classe.
 
-## 5. Utilité pour la prise de décision
+| Milieu réel | Tués / 100 accidents | Graves / 100 accidents | Victimes / accident | Milieu prédit | P(agglomération) | P(hors agglomération) |
+|---|---:|---:|---:|---|---:|---:|
+| Agglomération | 1,644 | 10,045 | 1,410 | Agglomération | 86,0 % | 14,0 % |
+| Hors agglomération | 7,537 | 11,199 | 1,731 | Hors agglomération | 4,0 % | 96,0 % |
 
-Nous retenons deux orientations descriptives : examiner les actions susceptibles de réduire les volumes en agglomération et approfondir les facteurs de gravité hors agglomération. Nous suivons simultanément les accidents, les tués et les blessés graves pour ne pas confondre fréquence et conséquences.
+Nous observons une séparation des profils sur ce test. Les probabilités de la forêt (86 % pour l’agglomération dans son contexte et 96 % pour le milieu hors agglomération dans le sien) ne sont pas des probabilités de gravité et leur calibration n’est pas validée.
 
-Nous utilisons la chaîne Spark pour rendre les contrôles, les indicateurs et la restitution reproductibles. Les nouvelles années pourraient être traitées selon la même démarche après inspection du schéma. Nous ne fondons pas une décision individuelle de prévention sur le classifieur actuel : sa décision majoritaire ignore les classes graves.
+### 6.3. Scénario de projection
 
-## 6. Limites et perspectives
+| Année projetée | Agglomération | Hors agglomération | Total national |
+|---|---:|---:|---:|
+| 2025 | 110 619,4 | 36 976,6 | 147 596,0 |
+| 2030 | 134 516,1 | 60 873,4 | 195 389,5 |
+| 2035 | 158 412,9 | 84 770,1 | 243 183,0 |
 
-Nous disposons de quatre tableaux annuels seulement, soit huit contextes année–milieu. Les 24 cellules de victimes ne constituent pas un échantillon de 730 744 observations indépendantes. Les victimes peuvent appartenir au même accident ; aucun identifiant ne permet d’étudier cette dépendance.
+Nous présentons une sélection du scénario ; les onze années figurent dans le notebook, l’application et la fiche HTML. Les valeurs sont arrondies à une décimale. Le scénario aboutit à environ **243 183 accidents en 2035**, sous l’hypothèse linéaire retenue.
 
-Nous ne connaissons ni l’exposition au trafic, ni les circonstances, ni les caractéristiques des usagers ou véhicules. Nous ne pouvons pas calculer un risque par kilomètre ou estimer la gravité d’un accident individuel. Les données de victimes ne permettent pas de compter les accidents mortels ou graves. Le test temporel repose sur une seule année et la classe légère domine les effectifs.
+La régression de test s’écrit environ 91 080,333 + 2 162 × (année − 2021) − 69 309,667 × code du milieu. La régression finale s’écrit environ 91 501,975 + 4 779,35 × (année − 2021) − 73 642,75 × code du milieu. L’ajout de 2024 fait donc plus que doubler la pente par milieu : cette sensibilité à une seule année souligne la fragilité des projections. La droite est ajustée à toutes les années d’apprentissage, sans être forcée à passer par le point observé en 2024.
 
-Nous avons constaté un changement du premier en-tête selon l’année, avec des libellés et colonnes de milieu identiques dans ces quatre ressources. Notre lecture vérifie explicitement cette structure ; une publication future différente demanderait une nouvelle correspondance. Nous refusons les schémas inattendus plutôt que de supprimer silencieusement des données.
+## 7. Application et restitution
 
-Notre ingestion est une simulation de publications annuelles. Le faible volume ne nécessite pas techniquement un cluster ; nous utilisons Spark en mode local pour mettre en œuvre les étapes demandées et vérifier leur intégration.
+Notre backend Flask recharge les modèles sauvegardés et appelle Spark pour lire les sorties du streaming, recalculer les bilans, évaluer les deux modèles sur 2024 et produire les onze années du scénario. La page présente les erreurs de régression, les références, la matrice, les ratios et les milieux prédits, puis les projections par milieu et au niveau national. Les chiffres de l’application proviennent de calculs Spark exécutés à chaque actualisation.
 
-Pour revenir à la problématique initiale, nous aurions besoin de données individuelles autorisées, avec une gravité définie par accident et des caractéristiques disponibles au moment de la prédiction. Nous pourrions alors construire un modèle plus informatif et l’évaluer sur une période future. Nous gardons cette perspective hors de l’implémentation actuelle.
+Nous exposons deux méthodes MLlib, avec trois sauvegardes distinctes : régression de test, forêt de test et régression réentraînée pour les projections. Nous reprenons la démarche complète et les sorties d’exécution dans le notebook. La fiche HTML constitue une synthèse statique des résultats vérifiés ; nous la distinguons de l’application qui exécute Spark.
 
-## 7. Reproduction
+## 8. Utilité décisionnelle, limites et perspectives
 
-Nous fournissons le code, les quatre XLSX, les versions des dépendances, le notebook commenté et les instructions de lancement dans le README. Nous utilisons Python 3.11, Java 17 et PySpark 3.5.7. Nous conservons les chemins des sources relatifs au projet et tous les fichiers de fonctionnement hors du dépôt.
+Nous utilisons les bilans pour orienter une investigation : réduire les volumes en agglomération et étudier les facteurs de gravité hors agglomération. La projection illustre ce que produirait une hypothèse de tendance stable ; elle ne justifie pas à elle seule une décision de ressources jusqu’en 2035. La forêt décrit des ressemblances de profils déjà observés, sans identifier un niveau de risque individuel.
 
-Nous exécutons la collecte et l’inspection, démarrons le stream, simulons les arrivées, attendons les quatre micro-lots, puis exécutons l’analyse et l’entraînement avant de lancer l’application. Le notebook reprend ces étapes dans un dossier temporaire isolé et conserve ses sorties d’exécution pour la lecture.
+Nous disposons de huit contextes seulement. Les deux milieux d’une même année partagent un contexte national ; nous ne supposons pas leur indépendance. Le test repose sur deux observations : une erreur change l’accuracy de 50 points. Même 100 % ne démontre pas une généralisation robuste. Les victimes comptabilisées ne constituent pas autant d’exemples ML indépendants.
 
-Nous avons vérifié l’ingestion des quatre micro-lots de dix lignes, la concordance des totaux SQL avec chaque classeur, la séparation de 18 cellules d’entraînement et six de test, la somme de la matrice à 211 148 victimes et la normalisation des probabilités. Le modèle sauvegardé puis rechargé reproduit les mêmes résultats. Nous avons exécuté les six cellules de code du notebook sans erreur et obtenu une réponse HTTP 200 de l’application, avec les agrégations, les lots, les métriques, la matrice et les prédictions visibles dans le navigateur.
+Nous n’avons ni exposition au trafic, ni caractéristiques individuelles, ni identifiants d’accident. Nous ne pouvons pas mesurer un risque par kilomètre, compter les accidents mortels à partir du nombre de tués ou établir une causalité. Les classes de victimes ne sont pas les labels de la nouvelle forêt.
+
+Les quatre schémas ne diffèrent ici que par l’en-tête annuel ; notre lecteur refuse une structure inattendue. De nouvelles années ou une autre granularité demanderaient une inspection et une adaptation explicites. Pour une prévision crédible à long terme, nous aurions besoin d’une série plus longue, de variables d’exposition et d’une validation sur plusieurs années futures. Pour revenir à la gravité individuelle, nous aurions besoin de données autorisées à l’échelle de l’accident.
+
+## 9. Reproduction et vérifications
+
+Nous utilisons Python 3.11, Java 17 et PySpark 3.5.7. Le README décrit l’installation et l’ordre de lancement : collecte et inspection, streaming et simulation dans deux terminaux, analyse, entraînement des modèles et application. Les chemins des données sont relatifs au projet. Les modèles, checkpoints et sorties restent hors du dépôt ; le notebook emploie un dossier temporaire isolé.
+
+Nous vérifions les quatre micro-lots de dix lignes, la concordance des totaux SQL avec chaque XLSX, les six lignes d’entraînement et les deux lignes de test, le rechargement des modèles, les métriques et la somme nationale des projections. Nous conservons les résultats de l’exécution du notebook et contrôlons les fichiers suivis avant publication.
+
+Nous avons exécuté les sept cellules de code du notebook sans erreur. Les métriques et prédictions concordent avec une exécution distincte du pipeline après rechargement des sauvegardes MLlib. L’application répond en HTTP 200 et nous avons vérifié ses tableaux dans le navigateur. Les onze projections de la fiche HTML concordent avec les calculs Spark. Le dépôt conserve uniquement ses quatorze fichiers nécessaires, sans checkpoint, modèle entraîné ou environnement Python.
