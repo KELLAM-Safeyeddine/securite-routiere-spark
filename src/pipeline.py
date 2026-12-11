@@ -20,9 +20,10 @@ from urllib.request import Request, urlopen
 
 from openpyxl import load_workbook
 from pyspark.ml import Pipeline, PipelineModel
-from pyspark.ml.classification import LogisticRegression
-from pyspark.ml.evaluation import MulticlassClassificationEvaluator
-from pyspark.ml.feature import OneHotEncoder, StringIndexer, VectorAssembler
+from pyspark.ml.classification import RandomForestClassifier
+from pyspark.ml.evaluation import MulticlassClassificationEvaluator, RegressionEvaluator
+from pyspark.ml.feature import SQLTransformer, VectorAssembler
+from pyspark.ml.regression import LinearRegression
 from pyspark.sql import SparkSession
 from pyspark.sql.types import IntegerType, LongType, StringType, StructField, StructType
 
@@ -46,7 +47,9 @@ INDICATORS = {
     "blesses graves": "blesses_graves", "blesses legers": "blesses_legers",
     "total victimes": "victimes",
 }
-CLASSES = {0: "Blessés légers", 1: "Blessés graves", 2: "Tués"}
+CLASSES = {0: "Agglomération", 1: "Hors agglomération"}
+RATIOS = ["tues_pour_100_accidents", "graves_pour_100_accidents", "victimes_par_accident"]
+MODEL_NAMES = ("regression_test", "classification", "regression_projection")
 
 
 def normalize(value):
@@ -285,88 +288,142 @@ def records(frame):
 
 
 def ml_table(spark, frame):
-    """Une ligne par année, milieu et classe ; l'effectif est un poids."""
-    frame.createOrReplaceTempView("observations")
-    return spark.sql("""
-        SELECT annee, milieu, CAST(nombre AS DOUBLE) AS poids,
-            CASE indicateur WHEN 'blesses_legers' THEN 0.0
-                WHEN 'blesses_graves' THEN 1.0 WHEN 'tues' THEN 2.0 END AS label
-        FROM observations WHERE indicateur IN ('blesses_legers', 'blesses_graves', 'tues')
+    """Huit contextes année–milieu ; chaque contexte a le même poids."""
+    analysis(spark, frame)
+    table = spark.sql("""
+        SELECT *, CASE milieu WHEN 'agglomeration' THEN 0.0
+                      WHEN 'hors_agglomeration' THEN 1.0 END AS label,
+            100.0 * tues / NULLIF(accidents, 0) AS tues_pour_100_accidents,
+            100.0 * blesses_graves / NULLIF(accidents, 0) AS graves_pour_100_accidents,
+            1.0 * victimes / NULLIF(accidents, 0) AS victimes_par_accident
+        FROM bilan
     """)
+    table.createOrReplaceTempView("contextes_ml")
+    invalid = spark.sql("""
+        SELECT * FROM contextes_ml WHERE accidents <= 0 OR label IS NULL
+          OR tues_pour_100_accidents IS NULL OR graves_pour_100_accidents IS NULL
+          OR victimes_par_accident IS NULL
+    """).count()
+    complete = spark.sql("""
+        SELECT annee, milieu FROM observations GROUP BY annee, milieu
+        HAVING COUNT(*) = 5 AND COUNT(DISTINCT indicateur) = 5
+    """).count()
+    if invalid or frame.count() != 40 or table.count() != 8 or complete != 8:
+        raise ValueError("Les modèles exigent les huit contextes complets 2021–2024, sans doublons")
+    return table
 
 
-def train_model(spark, frame):
-    table = ml_table(spark, frame)
-    table.createOrReplaceTempView("victimes_ml")
-    training = spark.sql("SELECT * FROM victimes_ml WHERE annee BETWEEN 2021 AND 2023")
-    if training.count() != 18 or training.select("annee").distinct().count() != 3:
-        raise ValueError("L'entraînement exige les trois années 2021–2023 complètes")
-    # L'année sert uniquement à séparer les jeux ; l'effectif n'est jamais une feature.
-    pipeline = Pipeline(stages=[
-        StringIndexer(inputCol="milieu", outputCol="milieu_index", stringOrderType="alphabetAsc"),
-        OneHotEncoder(inputCol="milieu_index", outputCol="milieu_encode"),
-        VectorAssembler(inputCols=["milieu_encode"], outputCol="features"),
-        LogisticRegression(family="multinomial", weightCol="poids", maxIter=100,
-                           regParam=0.01, elasticNetParam=0.0, tol=1e-8),
+def regression_pipeline():
+    """Année centrée et milieu binaire : une pente commune aux deux milieux."""
+    return Pipeline(stages=[
+        SQLTransformer(statement="""
+            SELECT *, CAST(annee - 2021 AS DOUBLE) AS annee_centree,
+                CASE milieu WHEN 'agglomeration' THEN 0.0
+                    WHEN 'hors_agglomeration' THEN 1.0 END AS milieu_code
+            FROM __THIS__
+        """),
+        VectorAssembler(inputCols=["annee_centree", "milieu_code"], outputCol="features"),
+        LinearRegression(labelCol="accidents", regParam=0.0, elasticNetParam=0.0,
+                         solver="normal", maxIter=100),
     ])
-    model = pipeline.fit(training)
-    model.write().overwrite().save(str(RUNTIME / "model"))
-    return model
 
 
-def evaluate_model(spark, frame, model=None):
-    """Évaluation temporelle pondérée, équivalente aux effectifs agrégés."""
+def train_models(spark, frame):
+    """Deux méthodes MLlib ; modèle de test distinct de la régression de projection."""
     table = ml_table(spark, frame)
-    table.createOrReplaceTempView("victimes_ml")
-    testing = spark.sql("SELECT * FROM victimes_ml WHERE annee = 2024")
-    if testing.count() != 6:
-        raise ValueError("L'évaluation exige les six cellules de victimes de 2024")
-    if model is None:
-        model = PipelineModel.load(str(RUNTIME / "model"))
-    predicted = model.transform(testing).cache()
+    training = spark.sql("SELECT * FROM contextes_ml WHERE annee BETWEEN 2021 AND 2023")
+    if training.count() != 6:
+        raise ValueError("L'entraînement exige six contextes sur 2021–2023")
+    classifier = Pipeline(stages=[
+        VectorAssembler(inputCols=RATIOS, outputCol="features"),
+        RandomForestClassifier(numTrees=50, maxDepth=2, maxBins=8, seed=42,
+                               featureSubsetStrategy="sqrt"),
+    ])
+    models = {"regression_test": regression_pipeline().fit(training),
+              "classification": classifier.fit(training)}
+    # Cette régression finale inclut 2024 et n'est jamais utilisée pour mesurer le test 2024.
+    models["regression_projection"] = regression_pipeline().fit(table)
+    for name, model in models.items():
+        model.write().overwrite().save(str(RUNTIME / "models_v2" / name))
+    return models
+
+
+def evaluate_models(spark, frame, models=None):
+    """Métriques sur deux contextes de 2024 et scénario linéaire jusqu'en 2035."""
+    ml_table(spark, frame)
+    testing = spark.sql("SELECT * FROM contextes_ml WHERE annee = 2024")
+    if models is None:
+        models = {name: PipelineModel.load(str(RUNTIME / "models_v2" / name)) for name in MODEL_NAMES}
+    regression = models["regression_test"].transform(testing)
+    regression.createOrReplaceTempView("regression_test")
+    regression = spark.sql("""
+        SELECT r.annee, r.milieu, r.accidents, r.prediction,
+            r.prediction - r.accidents AS erreur,
+            CAST(b.accidents AS DOUBLE) AS baseline
+        FROM regression_test r JOIN contextes_ml b ON r.milieu = b.milieu AND b.annee = 2023
+        ORDER BY r.milieu
+    """).cache()
+    predicted = models["classification"].transform(testing).cache()
     try:
+        regression_metrics = {}
+        for name in ("mae", "rmse"):
+            evaluator = RegressionEvaluator(labelCol="accidents", metricName=name)
+            regression_metrics[name] = evaluator.evaluate(regression)
+            regression_metrics[f"baseline_{name}"] = evaluator.setPredictionCol("baseline").evaluate(regression)
         metrics = {}
-        evaluator = MulticlassClassificationEvaluator(weightCol="poids")
+        evaluator = MulticlassClassificationEvaluator()
         for name in ("accuracy", "f1"):
             metrics[name] = evaluator.setMetricName(name).evaluate(predicted)
         predicted.createOrReplaceTempView("predictions_test")
-        # Les zéros de la matrice sont explicités pour montrer les classes ignorées.
         confusion = spark.sql("""
-            WITH classes AS (SELECT explode(array(0, 1, 2)) AS classe),
+            WITH classes AS (SELECT explode(array(0, 1)) AS classe),
             effectifs AS (
                 SELECT CAST(label AS INT) AS reelle, CAST(prediction AS INT) AS predite,
-                    SUM(poids) AS effectif FROM predictions_test GROUP BY label, prediction
+                    COUNT(*) AS effectif FROM predictions_test GROUP BY label, prediction
             )
-            SELECT a.classe AS reelle, b.classe AS predite, COALESCE(e.effectif, 0.0) AS effectif
+            SELECT a.classe AS reelle, b.classe AS predite, COALESCE(e.effectif, 0) AS effectif
             FROM classes a CROSS JOIN classes b
             LEFT JOIN effectifs e ON e.reelle = a.classe AND e.predite = b.classe
             ORDER BY reelle, predite
         """)
         majority = spark.sql("""
-            SELECT label FROM victimes_ml WHERE annee BETWEEN 2021 AND 2023
-            GROUP BY label ORDER BY SUM(poids) DESC, label LIMIT 1
+            SELECT label FROM contextes_ml WHERE annee BETWEEN 2021 AND 2023
+            GROUP BY label ORDER BY COUNT(*) DESC, label LIMIT 1
         """).first().label
         baseline = testing.selectExpr("*", f"CAST({majority} AS DOUBLE) AS prediction")
         for name in ("accuracy", "f1"):
             metrics[f"baseline_{name}"] = evaluator.setMetricName(name).evaluate(baseline)
-        counts = spark.sql("""
-            SELECT CASE WHEN annee = 2024 THEN 'test' ELSE 'entrainement' END AS jeu,
-                COUNT(*) AS cellules, SUM(poids) AS victimes
-            FROM victimes_ml GROUP BY CASE WHEN annee = 2024 THEN 'test' ELSE 'entrainement' END
-            ORDER BY jeu
-        """)
-        # Deux contextes à prédire : nous ne créons aucun individu synthétique.
-        contexts = testing.select("annee", "milieu").distinct()
         probabilities = []
-        for row in (model.transform(contexts).select("annee", "milieu", "prediction", "probability")
-                    .orderBy("milieu").collect()):
+        for row in predicted.select("annee", "milieu", "label", "prediction", "probability", *RATIOS).orderBy("milieu").collect():
             result = row.asDict()
-            # Conversion du vecteur Spark pour la restitution JSON/HTML seulement.
             result["probabilites"] = result.pop("probability").toArray().tolist()
-            probabilities.append(result)
-        return {"metriques": metrics, "matrice": records(confusion),
-                "predictions": probabilities, "effectifs": records(counts)}
+            probabilities.append({key: float(value) if isinstance(value, Decimal) else value
+                                  for key, value in result.items()})
+        future = spark.sql("""
+            SELECT annee, milieu FROM (SELECT explode(sequence(2025, 2035)) AS annee)
+            CROSS JOIN (SELECT explode(array('agglomeration', 'hors_agglomeration')) AS milieu)
+        """)
+        models["regression_projection"].transform(future).createOrReplaceTempView("projections")
+        projections = spark.sql("""
+            SELECT annee,
+                MAX(CASE WHEN milieu = 'agglomeration' THEN prediction END) AS agglomeration,
+                MAX(CASE WHEN milieu = 'hors_agglomeration' THEN prediction END) AS hors_agglomeration,
+                SUM(prediction) AS total FROM projections GROUP BY annee ORDER BY annee
+        """)
+        parameters = {}
+        for name in ("regression_test", "regression_projection"):
+            fitted = models[name].stages[-1]
+            parameters[name] = {"intercept": float(fitted.intercept),
+                                "coefficients": fitted.coefficients.toArray().tolist()}
+        return {"regression": {"metriques": regression_metrics, "test": records(regression)},
+                "classification": {"metriques": metrics, "matrice": records(confusion),
+                                   "predictions": probabilities},
+                "projections": records(projections), "parametres": parameters,
+                "separation": {"annees_entrainement": [2021, 2022, 2023], "annee_test": 2024,
+                               "n_entrainement": 6, "n_test": 2,
+                               "annees_projection": [2021, 2022, 2023, 2024]}}
     finally:
+        regression.unpersist()
         predicted.unpersist()
 
 
@@ -395,8 +452,9 @@ def main():
                     query.stop()
             elif args.command == "train":
                 frame = load_processed(spark)
-                model = train_model(spark, frame)
-                print(json.dumps(evaluate_model(spark, frame, model), ensure_ascii=False, indent=2))
+                train_models(spark, frame)
+                # Vérifie également la persistance en rechargeant les modèles.
+                print(json.dumps(evaluate_models(spark, frame), ensure_ascii=False, indent=2))
             else:
                 print(json.dumps({k: records(v) for k, v in analysis(spark, load_processed(spark)).items()}, ensure_ascii=False, indent=2))
         finally:

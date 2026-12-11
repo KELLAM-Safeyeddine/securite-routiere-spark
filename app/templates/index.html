@@ -73,43 +73,66 @@
     </table></div>
   </section>
   <section class="notice">
-    <h2>Classification de la gravité des victimes</h2>
-    <p>Nous avons adapté la cible aux données disponibles : blessé léger, blessé grave ou tué, selon le milieu. Les effectifs agrégés servent de poids. Nous entraînons le modèle sur 2021–2023 et le testons sur 2024.</p>
-    <p>Ces résultats décrivent des victimes à partir de deux contextes. Ils ne permettent pas de prédire la gravité d’un accident individuel.</p>
+    <h2>Deux modèles exploratoires sur huit observations</h2>
+    <p>Nous estimons le nombre annuel d’accidents avec une régression linéaire et reconnaissons le milieu associé aux ratios de gravité avec une forêt aléatoire. Chaque observation représente une année et un milieu.</p>
+    <p>L’entraînement utilise 2021–2023 (six observations) et le test 2024 (deux observations). Les projections jusqu’en 2035 prolongent une tendance ; elles ne constituent pas des prévisions fiables. La classification reconnaît un milieu, sans prédire la gravité d’un accident individuel.</p>
   </section>
   {% if ml %}
   <section>
-    <h2>Évaluation MLlib sur 2024</h2>
+    <h2>Régression linéaire — test sur 2024</h2>
     <div class="table-wrap"><table>
-      <caption>Les métriques utilisent les effectifs comme poids. F1 est pondéré par le support de chaque classe.</caption>
-      <thead><tr><th>Méthode</th><th>Accuracy</th><th>F1 pondéré</th></tr></thead>
+      <caption>Entrées : année centrée sur 2021 et milieu binaire. Référence : effectif observé en 2023 dans le même milieu. Les erreurs sont en nombres d’accidents par contexte.</caption>
+      <thead><tr><th>Méthode</th><th>MAE</th><th>RMSE</th></tr></thead>
       <tbody>
-        <tr><td>Régression logistique multinomiale</td><td>{{ '%.6f'|format(ml.metriques.accuracy) }}</td><td>{{ '%.6f'|format(ml.metriques.f1) }}</td></tr>
-        <tr><td>Classe majoritaire apprise sur 2021–2023</td><td>{{ '%.6f'|format(ml.metriques.baseline_accuracy) }}</td><td>{{ '%.6f'|format(ml.metriques.baseline_f1) }}</td></tr>
+        <tr><td>LinearRegression MLlib</td><td>{{ '%.3f'|format(ml.regression.metriques.mae) }}</td><td>{{ '%.3f'|format(ml.regression.metriques.rmse) }}</td></tr>
+        <tr><td>Reconduction de 2023</td><td>{{ '%.3f'|format(ml.regression.metriques.baseline_mae) }}</td><td>{{ '%.3f'|format(ml.regression.metriques.baseline_rmse) }}</td></tr>
       </tbody>
     </table></div>
-    <p class="muted">{% for r in ml.effectifs %}{{ r.jeu|capitalize }} : {{ r.cellules }} cellules agrégées, {{ r.victimes|int }} victimes. {% endfor %}Ces cellules ne sont pas des observations individuelles indépendantes.</p>
-    <h3>Matrice de confusion pondérée</h3>
     <div class="table-wrap"><table>
-      <caption>Lignes : classe réelle. Colonnes : classe prédite. Valeurs : effectifs de victimes de 2024.</caption>
-      <thead><tr><th>Réelle / Prédite</th>{% for label in classes.values() %}<th>{{ label }}</th>{% endfor %}</tr></thead>
-      <tbody>{% for actual, label in classes.items() %}<tr><td>{{ label }}</td>{% for predicted in classes %}<td>{{ ml.matrice[actual * 3 + predicted].effectif|int }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-    </table></div>
-  </section>
-  <section>
-    <h2>Prédictions selon le milieu</h2>
-    <div class="table-wrap"><table>
-      <caption>Probabilités estimées à partir des années 2021–2023, sans caractéristique individuelle.</caption>
-      <thead><tr><th>Milieu en 2024</th><th>Classe prédite</th><th>P(blessé léger)</th><th>P(blessé grave)</th><th>P(tué)</th></tr></thead>
-      <tbody>{% for r in ml.predictions %}<tr>
+      <thead><tr><th>Milieu en 2024</th><th>Accidents observés</th><th>Estimation</th><th>Erreur signée</th><th>Référence 2023</th></tr></thead>
+      <tbody>{% for r in ml.regression.test %}<tr>
         <td>{{ 'Agglomération' if r.milieu == 'agglomeration' else 'Hors agglomération' }}</td>
-        <td>{{ classes[r.prediction|int] }}</td>{% for probability in r.probabilites %}<td>{{ '%.3f %%'|format(probability * 100) }}</td>{% endfor %}
+        <td>{{ r.accidents }}</td><td>{{ '%.1f'|format(r.prediction) }}</td><td>{{ '%+.1f'|format(r.erreur) }}</td><td>{{ '%.0f'|format(r.baseline) }}</td>
       </tr>{% endfor %}</tbody>
     </table></div>
-    <p class="muted">La classe majoritaire peut dominer les prédictions dans les deux milieux. L’accuracy doit être interprétée avec la matrice et la référence majoritaire.</p>
+    <p class="muted">Une erreur négative indique une sous-estimation. Nous évaluons uniquement le modèle entraîné sur 2021–2023 : aucune donnée 2024 n’entre dans cet ajustement.</p>
+    <p>Sur ce test, la MAE du modèle est {{ 'inférieure' if ml.regression.metriques.mae < ml.regression.metriques.baseline_mae else 'supérieure ou égale' }} à celle de la référence ; sa RMSE est {{ 'inférieure' if ml.regression.metriques.rmse < ml.regression.metriques.baseline_rmse else 'supérieure ou égale' }}. Nous examinons les deux erreurs par milieu avant de conclure à une amélioration.</p>
+  </section>
+  <section>
+    <h2>Scénario linéaire 2025–2035</h2>
+    <p>Après l’évaluation, nous réentraînons une régression distincte sur 2021–2024. Nous prolongeons une pente commune aux deux milieux, sans modéliser le trafic, les changements de politique ou les ruptures de tendance. Les chiffres sont arrondis à l’affichage ; le total est calculé avant arrondi.</p>
+    <div class="table-wrap"><table>
+      <caption>Estimations indicatives d’accidents annuels, sans intervalle de prévision validé. Le modèle de projection incluant 2024 n’est pas utilisé pour les métriques du test 2024.</caption>
+      <thead><tr><th>Année</th><th>Agglomération</th><th>Hors agglomération</th><th>Total national</th></tr></thead>
+      <tbody>{% for r in ml.projections %}<tr><td>{{ r.annee }}</td><td>{{ '%.1f'|format(r.agglomeration) }}</td><td>{{ '%.1f'|format(r.hors_agglomeration) }}</td><td>{{ '%.1f'|format(r.total) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="muted">La régression est non contrainte : une valeur négative éventuelle serait un résultat non physique à signaler, sans correction silencieuse. L’horizon 2035 est éloigné des quatre années observées.</p>
+  </section>
+  <section>
+    <h2>Random Forest — reconnaissance du milieu sur 2024</h2>
+    <p>Entrées : tués pour 100 accidents, blessés graves pour 100 accidents et victimes par accident. Le milieu est la cible ; il n’est pas inclus dans les caractéristiques de la forêt. Ces ratios supposent que le bilan du contexte soit déjà connu.</p>
+    <div class="table-wrap"><table>
+      <caption>Deux observations de test seulement. Les trois observations de chaque classe à l’entraînement sont à égalité : la référence majoritaire choisit l’agglomération par convention.</caption>
+      <thead><tr><th>Méthode</th><th>Accuracy</th><th>F1 pondéré par le support</th></tr></thead>
+      <tbody><tr><td>RandomForestClassifier MLlib</td><td>{{ '%.3f'|format(ml.classification.metriques.accuracy) }}</td><td>{{ '%.3f'|format(ml.classification.metriques.f1) }}</td></tr>
+      <tr><td>Référence constante : agglomération</td><td>{{ '%.3f'|format(ml.classification.metriques.baseline_accuracy) }}</td><td>{{ '%.3f'|format(ml.classification.metriques.baseline_f1) }}</td></tr></tbody>
+    </table></div>
+    <div class="table-wrap"><table>
+      <caption>Lignes : milieu réel. Colonnes : milieu prédit. Effectifs de contextes année–milieu, sans pondération par les victimes.</caption>
+      <thead><tr><th>Réel / Prédit</th>{% for label in classes.values() %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for actual, label in classes.items() %}<tr><td>{{ label }}</td>{% for predicted in classes %}<td>{{ ml.classification.matrice[actual * 2 + predicted].effectif }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Milieu réel en 2024</th><th>Tués / 100 acc.</th><th>Graves / 100 acc.</th><th>Victimes / acc.</th><th>Milieu prédit</th><th>P(agglomération)</th><th>P(hors agglomération)</th></tr></thead>
+      <tbody>{% for r in ml.classification.predictions %}<tr>
+        <td>{{ classes[r.label|int] }}</td><td>{{ '%.3f'|format(r.tues_pour_100_accidents) }}</td><td>{{ '%.3f'|format(r.graves_pour_100_accidents) }}</td><td>{{ '%.3f'|format(r.victimes_par_accident) }}</td><td>{{ classes[r.prediction|int] }}</td>
+        {% for probability in r.probabilites %}<td>{{ '%.1f %%'|format(probability * 100) }}</td>{% endfor %}
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="muted">Même deux classifications correctes sur deux ne démontrent pas une généralisation robuste. Les probabilités de forêt ne sont pas calibrées. Le milieu reconnu ne définit pas automatiquement une classe de risque faible ou élevé ; le ratio de tués par accident n’est pas une proportion d’accidents mortels.</p>
   </section>
   {% else %}
-  <section><h2>Modèle attendu</h2><p>Après ingestion des quatre années, nous exécutons <code>python -B -m src.pipeline train</code> puis actualisons cette page.</p></section>
+  <section><h2>Modèles attendus</h2><p>Après ingestion des quatre années, nous exécutons <code>python -B -m src.pipeline train</code> puis actualisons cette page. Cette commande entraîne et sauvegarde les deux méthodes MLlib et la régression finale de projection.</p></section>
   {% endif %}
   {% endif %}
   <footer>KELLAM Safeyeddine · TOURAS Adam · AAYD Amjad<br>Encadrement : Pr. Ghizlane Bouahouat · EMSI, 5e année IA et Data</footer>

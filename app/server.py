@@ -5,7 +5,7 @@ from threading import Lock
 
 from flask import Flask, render_template
 
-from src.pipeline import CLASSES, RUNTIME, analysis, evaluate_model, load_processed, records, spark_session
+from src.pipeline import CLASSES, MODEL_NAMES, RUNTIME, analysis, evaluate_models, load_processed, records, spark_session
 
 app = Flask(__name__)
 spark_lock = Lock()
@@ -25,8 +25,8 @@ def index():
         except FileNotFoundError as error:
             return render_template("index.html", error=str(error)), 503
         ml = None
-        if (RUNTIME / "model").exists() and any(r["annee"] == 2024 for r in results["par_annee"]):
-            ml = evaluate_model(spark, frame)
+        if all((RUNTIME / "models_v2" / name).exists() for name in MODEL_NAMES) and count == 40:
+            ml = evaluate_models(spark, frame)
         progress = [json.loads(path.read_text(encoding="utf-8"))
                     for path in sorted((RUNTIME / "progress").glob("*.json"))]
         return render_template("index.html", results=results, count=count, progress=progress,
