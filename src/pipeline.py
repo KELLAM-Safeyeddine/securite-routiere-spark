@@ -162,12 +162,14 @@ def spark_session():
     os.environ.setdefault("SPARK_LOCAL_IP", "127.0.0.1")
     RUNTIME.mkdir(parents=True, exist_ok=True)
     session = (SparkSession.builder.master("local[2]").appName("EMSI-SecuriteRoutiere")
+               .config("spark.driver.host", "127.0.0.1")
                .config("spark.sql.shuffle.partitions", "2")
                .config("spark.sql.warehouse.dir", (RUNTIME / "warehouse").as_uri())
                .config("spark.local.dir", str(RUNTIME / "spark-local"))
                .config("spark.ui.showConsoleProgress", "false")
-               .config("spark.ui.enabled", "false").getOrCreate())
+               .config("spark.ui.enabled", "true").getOrCreate())
     session.sparkContext.setLogLevel("ERROR")
+    print(f"Interface Spark : {session.sparkContext.uiWebUrl}", flush=True)
     return session
 
 

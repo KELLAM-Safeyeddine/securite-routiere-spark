@@ -123,6 +123,8 @@ La régression utilise l’année centrée sur 2021 et le milieu binaire ; elle 
 
 Nous ouvrons [l’application locale](http://127.0.0.1:5000). Le bouton d’actualisation déclenche les calculs Spark : agrégations, évaluation des deux modèles sur 2024 et scénario 2025–2035 à partir des sauvegardes. Nous consultons aussi les micro-lots effectivement traités. Nous redémarrons un serveur déjà lancé après mise à jour du code.
 
+Nous ouvrons d’abord la page de l’application pour démarrer la session Spark. Le terminal affiche alors `Interface Spark : http://127.0.0.1:4040` ; nous utilisons l’URL réellement affichée pour consulter les jobs, les stages et les requêtes SQL. Si une autre session occupe ce port, Spark utilise un port suivant, par exemple 4041. Cette interface reste accessible pendant que la session Spark fonctionne. Une modification de sa configuration nécessite le redémarrage de l’application.
+
 ### 6. Notebook
 
 Nous pouvons ouvrir `notebook/pipeline_securite_routiere.ipynb` dans notre lecteur de notebooks et exécuter les cellules dans l’ordre. Sans interface Jupyter, nous pouvons aussi exécuter et enregistrer toutes ses sorties avec les dépendances fournies :
