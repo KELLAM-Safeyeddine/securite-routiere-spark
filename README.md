@@ -144,12 +144,24 @@ app/server.py                          backend Flask appelant Spark
 app/templates/index.html               interface de consultation
 notebook/pipeline_securite_routiere.ipynb
 docs/rapport.md
+docs/rapport.tex                        source LaTeX du rapport détaillé
+docs/rapport.pdf                        rapport compilé pour la remise
 docs/fiche_projet.html                  explication détaillée et résultats statiques
 docs/assets/logo_emsi.png
 docs/assets/logo_honoris.jpg
 ```
 
 Nous réservons les deux logos à la page de garde du rapport.
+
+Nous pouvons recompiler le rapport depuis le dossier `docs/` avec Tectonic :
+
+```powershell
+Set-Location docs
+tectonic rapport.tex
+Set-Location ..
+```
+
+Les deux logos sont chargés depuis `docs/assets/`. Le fichier Markdown conserve la restitution initiale ; le PDF et sa source LaTeX présentent la version détaillée destinée à la remise.
 
 ## Résultats et interprétation
 
