@@ -146,6 +146,8 @@ notebook/pipeline_securite_routiere.ipynb
 docs/rapport.md
 docs/rapport.tex                        source LaTeX du rapport détaillé
 docs/rapport.pdf                        rapport compilé pour la remise
+docs/presentation.tex                   présentation Beamer au style bleu
+docs/presentation.pdf                   support de soutenance compilé
 docs/fiche_projet.html                  explication détaillée et résultats statiques
 docs/assets/logo_emsi.png
 docs/assets/logo_honoris.jpg
@@ -153,11 +155,12 @@ docs/assets/logo_honoris.jpg
 
 Nous réservons les deux logos à la page de garde du rapport.
 
-Nous pouvons recompiler le rapport depuis le dossier `docs/` avec Tectonic :
+Nous pouvons recompiler le rapport et la présentation Beamer depuis le dossier `docs/` avec Tectonic :
 
 ```powershell
 Set-Location docs
 tectonic rapport.tex
+tectonic presentation.tex
 Set-Location ..
 ```
 

@@ -1,0 +1,725 @@
+\documentclass[12pt,aspectratio=169]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern,booktabs,tabularx,array}
+\usepackage{amsmath}
+\usepackage{tikz,pgfplots}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\pgfplotsset{compat=1.18}
+\usepackage{listings}
+
+\definecolor{navy}{HTML}{102B50}
+\definecolor{blue}{HTML}{1757A6}
+\definecolor{sky}{HTML}{3387CD}
+\definecolor{pale}{HTML}{EDF4FC}
+\definecolor{muted}{HTML}{46566B}
+\definecolor{warm}{HTML}{9B5B13}
+\setbeamercolor{normal text}{fg=navy,bg=white}
+\setbeamercolor{structure}{fg=blue}
+\setbeamercolor{frametitle}{fg=navy,bg=white}
+\setbeamercolor{footline}{fg=white,bg=navy}
+\setbeamercolor{block title}{fg=white,bg=blue}
+\setbeamercolor{block body}{fg=navy,bg=pale}
+\setbeamercolor{alerted text}{fg=warm}
+\setbeamerfont{frametitle}{size=\fontsize{19}{22}\selectfont,series=\bfseries}
+\setbeamerfont{framesubtitle}{size=\fontsize{10}{12}\selectfont,series=\mdseries}
+\setbeamercolor{framesubtitle}{fg=muted}
+\setbeamerfont{block title}{size=\normalsize,series=\bfseries}
+\setbeamersize{text margin left=0.7cm,text margin right=0.7cm}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\color{blue}\raisebox{0.1ex}{\scriptsize$\blacktriangleright$}}
+\setbeamertemplate{itemize subitem}{\color{blue}\tiny$\bullet$}
+\setbeamertemplate{frametitle}{%
+  \vspace{0.24cm}\insertframetitle\par
+  \ifx\insertframesubtitle\empty\else
+    \vspace{0.08cm}{\usebeamerfont{framesubtitle}\color{muted}\insertframesubtitle\par}
+  \fi
+  \vspace{0.18cm}}
+\setbeamertemplate{footline}{%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=0.28cm,dp=0.12cm,
+    leftskip=0.7cm,rightskip=0.7cm]{footline}
+    \fontsize{7}{8}\selectfont\color{white}
+    \hypersetup{linkcolor=white}
+    Sécurité routière au Maroc\hspace{0.5cm}\insertsectionhead
+    \hfill\insertframenumber/\inserttotalframenumber
+  \end{beamercolorbox}}
+\setbeameroption{hide notes}
+\title{Sécurité routière au Maroc}
+\author{KELLAM Safeyeddine, TOURAS Adam, AAYD Amjad}
+\subject{Processus décisionnel Big Data -- EMSI}
+\hypersetup{
+  unicode=true,
+  pdftitle={Sécurité routière au Maroc - Présentation du mini-projet},
+  pdfauthor={KELLAM Safeyeddine, TOURAS Adam, AAYD Amjad},
+  pdfsubject={Processus décisionnel Big Data - EMSI},
+  pdfcreator={LaTeX Beamer},
+  colorlinks=true,urlcolor=blue,linkcolor=blue
+}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\source}[1]{\vfill{\fontsize{7}{8.5}\selectfont\color{muted}#1\par}}
+\newcommand{\messagecle}[1]{%
+  \par\vspace{0.17cm}
+  \begin{beamercolorbox}[sep=0.16cm,wd=\linewidth]{block body}
+    \small #1
+  \end{beamercolorbox}}
+\newcommand{\panel}[1]{{\color{blue}\bfseries #1}\par\vspace{0.15cm}}
+\tikzset{
+  stage/.style={draw=blue!55,fill=pale,rounded corners=2pt,
+    minimum height=1.12cm,text width=3.9cm,align=center,font=\small},
+  flow/.style={-{Latex[length=2mm]},line width=1pt,draw=blue}
+}
+\lstset{basicstyle=\ttfamily\fontsize{9}{11}\selectfont,
+  keywordstyle=\color{blue}\bfseries,
+  stringstyle=\color{warm},backgroundcolor=\color{pale},
+  frame=none,columns=fullflexible,keepspaces=true,
+  breaklines=true,showstringspaces=false,aboveskip=4pt,belowskip=4pt}
+
+\begin{document}
+
+% 1. Couverture
+{
+\setbeamercolor{background canvas}{bg=navy}
+\begin{frame}[plain]
+\begin{tikzpicture}[remember picture,overlay]
+\fill[sky] (current page.north west) rectangle
+  ([xshift=0.18cm]current page.south west);
+\end{tikzpicture}
+\color{white}
+\vspace{0.15cm}
+{\small EMSI \hspace{0.5cm} 5\textsuperscript{e} année IA et Data\par}
+\vspace{0.55cm}
+{\fontsize{29}{33}\selectfont\bfseries Sécurité routière\\au Maroc\par}
+\vspace{0.3cm}
+{\large Évolution des accidents et reconnaissance\\des profils de milieu avec Spark MLlib\par}
+\vspace{0.35cm}
+{\small Mini-projet --- Contrôle Processus décisionnel Big Data\par}
+\vspace{0.5cm}
+{\small KELLAM Safeyeddine \quad TOURAS Adam \quad AAYD Amjad\par}
+\vspace{0.18cm}
+{\small Encadrement : Pr. Ghizlane Bouahouat\par}
+\vfill
+{\fontsize{8}{10}\selectfont
+École Marocaine des Sciences de l'Ingénieur\\
+Membre de Honoris United Universities\hfill Année universitaire 2026--2027\par}
+\end{frame}
+}
+
+\section{Objectif et données}
+% 2. Plan
+\begin{frame}[t]{Plan de la présentation}
+\vspace{0.2cm}
+\begin{enumerate}
+\setlength{\itemsep}{0.5cm}
+\item \textbf{Objectif et données}\\
+  {\small Périmètre NARSA et adaptation de la problématique}
+\item \textbf{Pipeline Spark}\\
+  {\small Collecte, harmonisation, streaming et SQL}
+\item \textbf{Modèles et résultats}\\
+  {\small Séparation temporelle, régression et forêt aléatoire}
+\item \textbf{Restitution et limites}\\
+  {\small Application, utilité décisionnelle et perspectives}
+\end{enumerate}
+\note{Nous suivons l'ordre du traitement, des ressources sources à la restitution.
+Les résultats doivent être lus à l'échelle des contextes annuels.}
+\end{frame}
+
+% 3. Problématique
+\begin{frame}[t]{Une problématique adaptée aux données}
+\begin{block}{Question étudiée}
+Comment analyser l'évolution des accidents et reconnaître les profils
+de gravité associés aux deux milieux ?
+\end{block}
+\vspace{0.15cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\panel{Estimer un volume annuel}
+Nous utilisons l'année et le milieu pour estimer le nombre d'accidents.
+\end{column}
+\begin{column}{0.48\textwidth}
+\panel{Reconnaître un profil de milieu}
+Nous utilisons trois ratios observés pour classifier le milieu.
+\end{column}
+\end{columns}
+\messagecle{L'objectif initial de gravité individuelle nécessiterait des données
+par accident. Les fichiers disponibles sont des bilans annuels agrégés.}
+\source{Périmètre : NARSA, statistiques 2021--2024. L'adaptation est distincte de la problématique initialement validée.}
+\note{Nous distinguons la nouvelle orientation de l'objectif initial.
+La forêt prédit le milieu et non une classe de gravité ou un risque faible/élevé.}
+\end{frame}
+
+% 4. Sources
+\begin{frame}[t]{Quatre années de statistiques NARSA}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.55\textwidth}
+\panel{Sources officielles sur data.gov.ma}
+\renewcommand{\arraystretch}{1.45}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Année & Ressource \\
+\midrule
+2021 & \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2021}{Statistiques des accidents 2021} \\
+2022 & \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-de-l-annee-2022}{Statistiques des accidents 2022} \\
+2023 & \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2023}{Statistiques des accidents 2023} \\
+2024 & \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2024}{Statistiques des accidents 2024} \\
+\bottomrule
+\end{tabularx}
+\end{column}
+\begin{column}{0.40\textwidth}
+\panel{Pourquoi ce choix ?}
+\begin{itemize}
+\setlength{\itemsep}{0.25cm}
+\item Une même source publique.
+\item Quatre années consécutives.
+\item Des indicateurs comparables.
+\item Une année future réservée au test.
+\end{itemize}
+\end{column}
+\end{columns}
+\source{Source : NARSA, fiches officielles des quatre jeux de données. Les quatre ressources sont au format XLSX.}
+\end{frame}
+
+% 5. Inspection
+\begin{frame}[t]{Ce que contient réellement un classeur}
+\framesubtitle{Une feuille, cinq indicateurs et des totaux par milieu}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+\toprule
+\textbf{Année 2024} & \textbf{Agglomération} & \textbf{Hors agglomération} & \textbf{Total} \\
+\midrule
+Total Accidents & \(114\,957\) & \(28\,315\) & \(143\,272\) \\
+Tués & \(1\,890\) & \(2\,134\) & \(4\,024\) \\
+Blessés Graves & \(11\,547\) & \(3\,171\) & \(14\,718\) \\
+Blessés légers & \(148\,695\) & \(43\,711\) & \(192\,406\) \\
+Total Victimes & \(162\,132\) & \(49\,016\) & \(211\,148\) \\
+\bottomrule
+\end{tabularx}
+\vspace{0.1cm}
+Seul le millésime de l'en-tête varie entre les quatre années.
+\messagecle{Nous ne disposons ni d'identifiant d'accident, ni de météo,
+ni de caractéristiques individuelles.}
+\source{Source : NARSA, classeur 2024, feuille Feuil1. Même organisation observée en 2021, 2022 et 2023.}
+\end{frame}
+
+% 6. Harmonisation
+\begin{frame}[t]{Des indicateurs aux contextes ML}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.46\textwidth}
+\panel{Schéma harmonisé}
+\small
+\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Champ & Contenu \\
+\midrule
+\texttt{annee} & 2021 à 2024 \\
+\texttt{milieu} & Deux valeurs normalisées \\
+\texttt{indicateur} & Cinq noms normalisés \\
+\texttt{nombre} & Effectif entier non négatif \\
+\bottomrule
+\end{tabularx}
+\end{column}
+\begin{column}{0.49\textwidth}
+\panel{Granularité}
+{\fontsize{25}{28}\selectfont\color{blue}\bfseries 40}\par
+\small observations d'indicateurs
+\[
+4\text{ années}\times2\text{ milieux}\times5
+\]
+\vspace{0.05cm}
+{\fontsize{25}{28}\selectfont\color{blue}\bfseries 8}\par
+\small contextes année--milieu après pivot SQL.
+\end{column}
+\end{columns}
+\messagecle{La colonne nationale Total sert au contrôle.
+L'ajouter aux deux milieux doublerait les effectifs.}
+\source{Méthode : harmonisation et pivot du pipeline. Chaque contexte ML conserve le même poids.}
+\note{Les milliers de victimes ne sont pas autant d'exemples d'apprentissage.
+Nous ne créons pas d'observations synthétiques à partir des totaux.}
+\end{frame}
+
+\section{Pipeline Spark}
+% 7. Architecture
+\begin{frame}[t]{Le pipeline complet du projet}
+\vspace{0.3cm}
+\centering
+\begin{tikzpicture}[node distance=0.6cm and 0.35cm]
+\node[stage] (a) {\textbf{Collecte CKAN}\\4 XLSX bruts};
+\node[stage,right=of a] (b) {\textbf{Harmonisation}\\40 lignes d'indicateurs};
+\node[stage,right=of b] (c) {\textbf{Structured Streaming}\\4 lots annuels};
+\node[stage,below=of c] (d) {\textbf{Spark SQL}\\8 contextes et ratios};
+\node[stage,left=of d] (e) {\textbf{Spark MLlib}\\Régression et forêt};
+\node[stage,left=of e] (f) {\textbf{Flask et HTML}\\Résultats de Spark};
+\draw[flow] (a)--(b);
+\draw[flow] (b)--(c);
+\draw[flow] (c)--(d);
+\draw[flow] (d)--(e);
+\draw[flow] (e)--(f);
+\end{tikzpicture}
+\par
+\vspace{0.35cm}
+\raggedright
+Nous réutilisons le même module de traitement dans le notebook
+et dans le backend de l'application.
+\source{Architecture du projet : Python 3.11, Java 17 et PySpark 3.5.7, exécution locale.}
+\end{frame}
+
+% 8. Collecte
+\begin{frame}[t]{Collecter les ressources avec CKAN}
+\begin{enumerate}
+\setlength{\itemsep}{0.28cm}
+\item Nous interrogeons \texttt{package\_show} avec l'identifiant du jeu.
+\item Nous sélectionnons la ressource XLSX retournée par le portail.
+\item Nous téléchargeons le fichier et vérifions son ouverture.
+\end{enumerate}
+\vspace{0.12cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\panel{Contrôles des fichiers}
+\small En-têtes et cinq indicateurs attendus.\\[0.12cm]
+Sommes des milieux et des classes de victimes.
+\end{column}
+\begin{column}{0.48\textwidth}
+\panel{Interruption réseau}
+\small Trois tentatives de connexion.\\[0.12cm]
+Le notebook signale un éventuel recours aux copies brutes livrées.
+\end{column}
+\end{columns}
+\source{Source : API CKAN de data.gov.ma. Les copies locales restent soumises aux contrôles de structure et de totaux.}
+\note{La commande de collecte affiche l'URL effective de téléchargement.
+Sans les quatre copies locales et sans collecte réussie, le notebook s'arrête.}
+\end{frame}
+
+% 9. Streaming
+\begin{frame}[t]{Simuler une arrivée progressive}
+\framesubtitle{Nous démarrons la requête Spark avant de déposer les fichiers}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+\draw[flow] (0,0)--(12.8,0);
+\foreach \x/\annee/\lot in {0.8/2021/0,4.3/2022/1,7.8/2023/2,11.3/2024/3}{
+  \fill[blue] (\x,0) circle (0.08);
+  \node[above=0.24cm,align=center,font=\small] at (\x,0) {\textbf{\annee}\\10 lignes JSON};
+  \node[below=0.2cm,font=\small,text=muted] at (\x,0) {Micro-lot \lot};
+}
+\end{tikzpicture}
+\vspace{0.42cm}
+\raggedright
+\begin{itemize}
+\setlength{\itemsep}{0.18cm}
+\item Dépôt atomique pour éviter un fichier partiellement lu.
+\item \texttt{maxFilesPerTrigger=1} et traitement par \texttt{foreachBatch}.
+\item Checkpoint de reprise et sorties par numéro de lot hors du dépôt.
+\end{itemize}
+\messagecle{Le flux simule la publication de bilans annuels.
+Nous ne recevons pas des accidents en direct.}
+\source{Résultat vérifié : quatre micro-lots de dix lignes, soit 40 observations ingérées.}
+\end{frame}
+
+% 10. SQL
+\begin{frame}[t,fragile]{Préparer les bilans avec Spark SQL}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.57\textwidth}
+\panel{Extrait du pivot par année et milieu}
+\begin{lstlisting}[language=SQL]
+SELECT annee, milieu,
+  SUM(CASE WHEN indicateur = 'accidents'
+      THEN nombre ELSE 0 END) AS accidents,
+  SUM(CASE WHEN indicateur = 'tues'
+      THEN nombre ELSE 0 END) AS tues
+FROM observations
+GROUP BY annee, milieu
+\end{lstlisting}
+\end{column}
+\begin{column}{0.39\textwidth}
+\panel{Traitements SQL}
+\small
+\begin{itemize}
+\setlength{\itemsep}{0.22cm}
+\item Normalisation avec CASE et CAST.
+\item Vérification des doublons.
+\item Agrégations des effectifs.
+\item Évolution annuelle avec LAG.
+\end{itemize}
+\end{column}
+\end{columns}
+\messagecle{Nous étendons le pivot aux cinq indicateurs et
+vérifions les totaux nationaux contre les classeurs bruts.}
+\source{Méthode : requêtes Spark SQL exécutées dans le module du pipeline.}
+\end{frame}
+
+% 11. Ratios
+\begin{frame}[t]{Trois ratios décrivent la gravité}
+\framesubtitle{Nous calculons ces variables sans arrondir avant l'apprentissage}
+\small
+\renewcommand{\arraystretch}{1.8}
+\begin{tabularx}{\linewidth}{@{}YcY@{}}
+\toprule
+Indicateur & Formule & Unité \\
+\midrule
+Conséquences mortelles & \(100\,T/A\) & Tués pour 100 accidents \\
+Blessures graves & \(100\,G/A\) & Blessés graves pour 100 accidents \\
+Victimes moyennes & \(V/A\) & Victimes par accident \\
+\bottomrule
+\end{tabularx}
+\vspace{0.22cm}
+\normalsize
+\(A\) : accidents, \(T\) : tués, \(G\) : blessés graves,
+\(V\) : total des victimes.
+\messagecle{Plusieurs victimes peuvent appartenir au même accident.
+Le ratio de tués ne donne pas la proportion d'accidents mortels.}
+\source{Source : effectifs NARSA. Calculs Spark SQL avec NULLIF et exigence d'un nombre d'accidents strictement positif.}
+\end{frame}
+
+\section{Modèles et résultats}
+% 12. Split
+\begin{frame}[t]{Une séparation temporelle explicite}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+\fill[pale] (0,0) rectangle (8.7,1.5);
+\fill[blue] (8.85,0) rectangle (12.8,1.5);
+\node[align=center,text=navy] at (4.35,0.75)
+  {\textbf{Entraînement 2021--2023}\\6 contextes année--milieu};
+\node[align=center,text=white] at (10.8,0.75)
+  {\textbf{Test 2024}\\2 contextes};
+\end{tikzpicture}
+\vspace{0.4cm}
+\raggedright
+\begin{itemize}
+\setlength{\itemsep}{0.18cm}
+\item Nous fixons les paramètres avant le test.
+\item Chaque contexte a le même poids.
+\item La régression finale de projection utilise les 8 contextes.
+\end{itemize}
+\messagecle{Le modèle de projection incluant 2024 ne sert jamais
+à calculer les métriques du test 2024.}
+\source{Protocole : six contextes pour les modèles évalués, deux contextes non vus à l'entraînement.}
+\note{Les deux milieux d'une année partagent un contexte national.
+Nous ne supposons pas qu'ils sont des observations indépendantes.}
+\end{frame}
+
+% 13. LR
+\begin{frame}[t]{Régression du nombre d'accidents}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.53\textwidth}
+\panel{Pipeline MLlib}
+\begin{enumerate}
+\setlength{\itemsep}{0.22cm}
+\item \texttt{SQLTransformer}\\
+  {\small Année centrée et milieu binaire}
+\item \texttt{VectorAssembler}\\
+  {\small Deux variables explicatives}
+\item \texttt{LinearRegression}\\
+  {\small Cible : accidents annuels}
+\end{enumerate}
+\end{column}
+\begin{column}{0.43\textwidth}
+\panel{Forme du modèle}
+\small
+\[
+\begin{aligned}
+\widehat A &= \beta_0+\beta_1(a-2021)\\
+           &\quad+\beta_2 z
+\end{aligned}
+\]
+\(z=0\) en agglomération.\\[0.12cm]
+\(z=1\) hors agglomération.\\[0.22cm]
+Nous imposons une pente commune aux deux milieux.
+\end{column}
+\end{columns}
+\messagecle{Référence : reconduire les effectifs de 2023 par milieu.
+Nous comparons MAE et RMSE, en nombre d'accidents par contexte.}
+\source{Modèle : LinearRegression avec intercept, regParam=0 et solver=normal.}
+\end{frame}
+
+% 14. RF
+\begin{frame}[t]{Reconnaître le milieu avec une forêt}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\panel{Variables explicatives}
+\begin{itemize}
+\setlength{\itemsep}{0.19cm}
+\item Tués pour 100 accidents.
+\item Graves pour 100 accidents.
+\item Victimes par accident.
+\end{itemize}
+\vspace{0.23cm}
+\texttt{VectorAssembler}\\[0.10cm]
+\texttt{RandomForestClassifier}
+\end{column}
+\begin{column}{0.46\textwidth}
+\panel{Cible et paramètres}
+Deux classes : agglomération et hors agglomération.
+\vspace{0.18cm}
+\begin{itemize}
+\item 50 arbres.
+\item Profondeur maximale de 2.
+\item Graine fixée à 42.
+\end{itemize}
+\end{column}
+\end{columns}
+\messagecle{Le milieu et son code sont exclus des features.
+Les ratios supposent un bilan déjà connu.}
+\source{Autres paramètres fixés : maxBins=8 et featureSubsetStrategy=sqrt. Référence constante : agglomération, classes à égalité.}
+\note{Le modèle reconnaît rétrospectivement un profil.
+Ses classes ne représentent pas un risque faible ou élevé et ses probabilités ne sont pas calibrées.}
+\end{frame}
+
+% 15. Descriptif
+\begin{frame}[t]{Les accidents augmentent en 2024}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.63\textwidth}
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.95\linewidth,height=4.6cm,
+  xmin=2020.7,xmax=2024.3,ymin=100000,ymax=150000,
+  xtick={2021,2022,2023,2024},
+  ytick={100000,125000,150000},
+  scaled y ticks=false,
+  xlabel={Année},ylabel={Accidents},
+  tick label style={font=\fontsize{8}{9}\selectfont},
+  label style={font=\small},
+  xticklabel style={/pgf/number format/1000 sep={}},
+  yticklabel style={/pgf/number format/fixed,/pgf/number format/1000 sep={\,}},
+  grid=major,grid style={blue!12}
+]
+\addplot[very thick,color=blue,mark=*] coordinates
+{(2021,114626)(2022,113625)(2023,123274)(2024,143272)};
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.32\textwidth}
+\panel{Bilan national 2024}
+{\fontsize{25}{28}\selectfont\color{blue}\bfseries 143\,272}\par
+\small accidents annuels
+\vspace{0.35cm}
+{\fontsize{22}{25}\selectfont\color{blue}\bfseries +16,222\,\%}\par
+\small par rapport à 2023
+\end{column}
+\end{columns}
+\source{Source : NARSA, statistiques 2021--2024. Totaux nationaux vérifiés par Spark SQL contre chaque classeur.}
+\note{L'axe vertical commence à 100 000 pour lire les variations.
+Nous constatons une évolution sans identifier de cause à partir de ces seuls agrégats.}
+\end{frame}
+
+% 16. LR results
+\begin{frame}[t]{Régression : erreurs sur 2024}
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+\toprule
+Milieu & Observé & Estimé & Erreur signée \\
+\midrule
+Agglomération & \(114\,957\) & \(97\,566{,}3\) & \(-17\,390{,}7\) \\
+Hors agglomération & \(28\,315\) & \(28\,256{,}7\) & \(-58{,}3\) \\
+\bottomrule
+\end{tabularx}
+\par
+\vspace{0.22cm}
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}
+\toprule
+Méthode & MAE & RMSE \\
+\midrule
+Régression MLlib & \(8\,724{,}5\) & \(12\,297{,}1\) \\
+Reconduction de 2023 & \(9\,999{,}0\) & \(12\,173{,}7\) \\
+\bottomrule
+\end{tabularx}
+\messagecle{La MAE s'améliore, mais la RMSE se dégrade légèrement.
+La sous-estimation se concentre en agglomération.}
+\source{Source : résultats MLlib sur deux contextes de 2024, après sauvegarde et rechargement. Erreurs en accidents par contexte.}
+\note{La RMSE pénalise davantage les grands écarts.
+Nous ne concluons pas à une supériorité globale du modèle sur cette seule année.}
+\end{frame}
+
+% 17. RF results
+\begin{frame}[t]{Forêt : deux milieux reconnus sur deux}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.51\textwidth}
+\panel{Matrice de confusion}
+\small
+\renewcommand{\arraystretch}{1.55}
+\begin{tabularx}{\linewidth}{@{}Y>{\centering\arraybackslash}p{0.22\linewidth}>{\centering\arraybackslash}p{0.28\linewidth}@{}}
+\toprule
+Réel / Prédit & Agglo. & Hors agglo. \\
+\midrule
+Agglomération & 1 & 0 \\
+Hors agglo. & 0 & 1 \\
+\bottomrule
+\end{tabularx}
+\par
+\vspace{0.17cm}
+Effectifs de contextes, sans pondération par les victimes.
+\end{column}
+\begin{column}{0.44\textwidth}
+\panel{Scores sur 2024}
+\small
+\renewcommand{\arraystretch}{1.55}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Méthode & Accuracy & F1 \\
+\midrule
+Forêt & \(1{,}000\) & \(1{,}000\) \\
+Référence & \(0{,}500\) & \(0{,}333\) \\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\vspace{0.22cm}
+\messagecle{\textbf{Deux observations seulement.}
+Une erreur change l'accuracy de 50 points.
+Ce score ne démontre pas une généralisation robuste.}
+\source{Source : évaluation MLlib sur 2024. F1 pondéré par le support. Référence constante : agglomération.}
+\note{Les probabilités du milieu correct sont de 0,86 et 0,96.
+Leur calibration n'est pas validée et elles ne mesurent pas une probabilité de gravité.}
+\end{frame}
+
+% 18. Projection
+\begin{frame}[t]{Un scénario indicatif jusqu'en 2035}
+\framesubtitle{Régression distincte réentraînée sur les huit contextes 2021--2024}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.65\textwidth}
+\begin{tikzpicture}
+\begin{axis}[
+ width=0.94\linewidth,height=4.25cm,
+ xmin=2020.5,xmax=2035.5,ymin=90000,ymax=260000,
+ xtick={2021,2024,2030,2035},ytick={100000,150000,200000,250000},
+ scaled y ticks=false,
+ xlabel={Année},ylabel={Accidents nationaux},
+ tick label style={font=\fontsize{8}{9}\selectfont},
+ label style={font=\small},
+ xticklabel style={/pgf/number format/1000 sep={}},
+ yticklabel style={/pgf/number format/fixed,/pgf/number format/1000 sep={\,}},
+ grid=major,grid style={blue!12},
+ legend style={at={(0.02,0.98)},anchor=north west,draw=none,
+  font=\fontsize{7.5}{9}\selectfont},
+ legend cell align=left]
+\addplot[thick,color=navy,mark=*] coordinates
+ {(2021,114626)(2022,113625)(2023,123274)(2024,143272)};
+\addlegendentry{Observations}
+\addplot[very thick,dashed,color=sky] coordinates
+ {(2025,147596)(2026,157154.7)(2027,166713.4)(2028,176272.1)
+  (2029,185830.8)(2030,195389.5)(2031,204948.2)(2032,214506.9)
+  (2033,224065.6)(2034,233624.3)(2035,243183)};
+\addlegendentry{Scénario linéaire}
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.30\textwidth}
+\panel{Horizon 2035}
+{\fontsize{24}{27}\selectfont\color{blue}\bfseries 243\,183}\par
+\small accidents dans ce scénario.\par
+\vspace{0.2cm}
+Historique : 4 années.\par
+\vspace{0.15cm}
+Aucun intervalle de prévision validé.
+\end{column}
+\end{columns}
+\source{Source : modèle final MLlib, somme des deux milieux. La pente par milieu passe de 2 162 à 4 779,35 avec l'ajout de 2024.}
+\note{L'ajout d'une seule année fait plus que doubler la pente.
+La projection prolonge une tendance sensible à l'historique et n'intègre pas les politiques futures ou l'exposition au trafic.}
+\end{frame}
+
+\section{Restitution et limites}
+% 19. Application
+\begin{frame}[t]{L'application appelle réellement Spark}
+\centering
+\begin{tikzpicture}[node distance=0.45cm]
+\node[stage,text width=3.55cm] (a) {\textbf{Page HTML}\\Actualisation des résultats};
+\node[stage,text width=3.55cm,right=of a] (b) {\textbf{Backend Flask}\\Lecture et chargement};
+\node[stage,text width=3.55cm,right=of b] (c) {\textbf{Apache Spark}\\Requêtes et prédictions};
+\draw[flow] (a)--(b);
+\draw[flow] (b)--(c);
+\end{tikzpicture}
+\vspace{0.3cm}
+\raggedright
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\panel{Résultats consultables}
+\small Bilans annuels et par milieu.\\[0.1cm]
+Micro-lots effectivement traités.\\[0.1cm]
+Métriques, matrice et projections.
+\end{column}
+\begin{column}{0.49\textwidth}
+\panel{Trois sauvegardes, deux méthodes}
+\small Régression de test.\\[0.1cm]
+Forêt de test.\\[0.1cm]
+Régression finale de projection.
+\end{column}
+\end{columns}
+\source{Vérifications du projet : quatre lots, modèles sauvegardés puis rechargés, sept cellules de code du notebook exécutées sans erreur.}
+\note{Les sorties de fonctionnement et les modèles restent hors Git.
+La fiche HTML est statique, alors que l'application recalcule ses résultats avec Spark.}
+\end{frame}
+
+% 20. Decision and limits
+\begin{frame}[t]{Utilité décisionnelle et limites}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\panel{Orienter une investigation}
+\begin{itemize}
+\setlength{\itemsep}{0.22cm}
+\item Examiner les volumes en agglomération.
+\item Étudier les conséquences hors agglomération.
+\item Suivre conjointement accidents, tués et blessés graves.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\panel{Respecter la portée des données}
+\begin{itemize}
+\setlength{\itemsep}{0.22cm}
+\item Huit contextes, deux au test.
+\item Aucune exposition au trafic.
+\item Aucune caractéristique individuelle.
+\item Extrapolation très éloignée de l'historique.
+\end{itemize}
+\end{column}
+\end{columns}
+\messagecle{Nous décrivons des associations.
+Ces résultats ne démontrent ni causalité, ni risque individuel,
+ni prévision fiable à long terme.}
+\source{Périmètre : données NARSA annuelles agrégées. Les deux milieux d'une année partagent un contexte national.}
+\end{frame}
+
+% 21. Conclusion
+\begin{frame}[t]{Conclusion et perspectives}
+\begin{block}{Un pipeline fonctionnel et reproductible}
+Nous relions les sources NARSA, le streaming simulé,
+les requêtes SQL, les modèles MLlib et l'application.
+\end{block}
+\vspace{0.1cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\panel{Ce que nous établissons}
+\small Des bilans vérifiés.\\[0.15cm]
+Une évaluation temporelle.\\[0.15cm]
+Des résultats interprétés avec leurs limites.
+\end{column}
+\begin{column}{0.48\textwidth}
+\panel{Pour approfondir l'étude}
+\small Une série temporelle plus longue.\\[0.15cm]
+Des variables d'exposition au trafic.\\[0.15cm]
+Des données individuelles autorisées pour la gravité par accident.
+\end{column}
+\end{columns}
+\source{Résultats établis sur 2021--2024. Les prolongements envisagés ne font pas partie de l'implémentation actuelle.}
+\end{frame}
+
+% 22. References
+\begin{frame}[t]{Sources et documents du projet}
+\panel{Sources officielles}
+\small
+\begin{itemize}
+\setlength{\itemsep}{0.14cm}
+\item NARSA, \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2021}{Statistiques des accidents de la circulation routière 2021}.
+\item NARSA, \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-de-l-annee-2022}{Statistiques des accidents de la circulation routière 2022}.
+\item NARSA, \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2023}{Statistiques des accidents de la circulation routière 2023}.
+\item NARSA, \href{https://data.gov.ma/data/dataset/statistiques-des-accidents-de-la-circulation-routiere-2024}{Statistiques des accidents de la circulation routière 2024}.
+\item Apache Spark, \href{https://spark.apache.org/docs/3.5.7/}{documentation officielle de Spark 3.5.7}.
+\end{itemize}
+\vspace{0.25cm}
+\panel{Livrables pour reproduire les résultats}
+Rapport détaillé, notebook exécuté et code du pipeline.\\[0.12cm]
+Le README précise l'installation et les commandes de lancement.
+\source{Les liens des quatre ressources brutes figurent également dans le rapport et le README.}
+\end{frame}
+
+\end{document}
