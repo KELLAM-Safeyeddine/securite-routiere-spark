@@ -579,7 +579,7 @@ Leur calibration n'est pas validée et elles ne mesurent pas une probabilité de
 \begin{column}{0.65\textwidth}
 \begin{tikzpicture}
 \begin{axis}[
- width=0.94\linewidth,height=4.25cm,
+ width=0.94\linewidth,height=3.85cm,
  xmin=2020.5,xmax=2035.5,ymin=90000,ymax=260000,
  xtick={2021,2024,2030,2035},ytick={100000,150000,200000,250000},
  scaled y ticks=false,
@@ -594,12 +594,15 @@ Leur calibration n'est pas validée et elles ne mesurent pas une probabilité de
  legend cell align=left]
 \addplot[thick,color=navy,mark=*] coordinates
  {(2021,114626)(2022,113625)(2023,123274)(2024,143272)};
-\addlegendentry{Observations}
+\addlegendentry{Historique 2021--2024}
 \addplot[very thick,dashed,color=sky] coordinates
  {(2025,147596)(2026,157154.7)(2027,166713.4)(2028,176272.1)
   (2029,185830.8)(2030,195389.5)(2031,204948.2)(2032,214506.9)
   (2033,224065.6)(2034,233624.3)(2035,243183)};
 \addlegendentry{Scénario linéaire}
+\addplot[only marks,mark=triangle*,mark size=2.5pt,color=warm,forget plot]
+ coordinates {(2025,160661)}
+ node[above,font=\fontsize{7}{8}\selectfont] {2025 observé};
 \end{axis}
 \end{tikzpicture}
 \end{column}
@@ -613,8 +616,23 @@ Historique : 4 années.\par
 Aucun intervalle de prévision validé.
 \end{column}
 \end{columns}
-\source{Source : modèle final MLlib, somme des deux milieux. La pente par milieu passe de 2 162 à 4 779,35 avec l'ajout de 2024.}
-\note{L'ajout d'une seule année fait plus que doubler la pente.
+\messagecle{\textbf{2025 --- total national} : prédit \(147\,596\) ; observé \(160\,661\).\\
+Sous-estimation de \(13\,065\) accidents, soit \(8{,}13\,\%\) du réel.}
+\source{Sources : modèle final MLlib ; données NARSA 2025 reprises par le
+\href{https://www.hcp.ma/file/249432/\#page=84}{HCP, Le Maroc en chiffres 2026, p. 82}.
+2025 est exclue de l'apprentissage. Aucun intervalle de prévision validé.}
+\note{La comparaison concerne les accidents corporels au niveau national,
+en agglomération et hors agglomération réunis, sur l'année complète 2025.
+La sortie du notebook donne 110619,4 et 36976,6, soit 147596 accidents prédits.
+Le HCP publie 160661 accidents observés pour 2025, d'après la NARSA,
+dans Le Maroc en chiffres 2026, page imprimée 82 (page PDF 84).
+L'erreur signée vaut 147596 - 160661 = -13065 ;
+l'erreur relative signée vaut -13065 / 160661 = -8,132 pour cent.
+Cette confrontation est hors échantillon temporel : nous conservons
+la régression ajustée sur 2021--2024, sans la réentraîner sur 2025.
+Une seule année de comparaison ne valide pas l'horizon 2035.
+La pente par milieu passe de 2162 à 4779,35 avec l'ajout de 2024.
+L'ajout d'une seule année fait plus que doubler la pente.
 La projection prolonge une tendance sensible à l'historique et n'intègre pas les politiques futures ou l'exposition au trafic.}
 \end{frame}
 
